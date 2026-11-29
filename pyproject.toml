@@ -42,7 +42,9 @@ line-length = 140
 # The workflow scripts are shared with Python_Template and carry a blanket `# ruff: noqa`, so Ruff skips them too.
 # exclude = ["docs/extensions/*.py", "unit_test.py", ".github/workflows/scripts/*.py"]
 # The usage sample is documentation for reading, so it isn't held to the library's rules either.
-exclude = ["docs/extensions/*.py", "unit_test.py", ".github/workflows/scripts/*.py", "docs/samples/sample.py"]
+# exclude = ["docs/extensions/*.py", "unit_test.py", ".github/workflows/scripts/*.py", "docs/samples/sample.py"]
+# neko_devkit's `neko-changelog` replaced the workflow scripts.
+exclude = ["docs/extensions/*.py", "unit_test.py", "docs/samples/sample.py"]
 # A file named on the command line (as the editor and check_code pass them) is excluded too.
 force-exclude = true
 
@@ -106,7 +108,7 @@ venvPath = "."
 venv = ".venv"
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
-exclude = ["logs/**", "**/.venv/**", "**/.vscode-server/", "/usr/*", "**/node_modules", "**/__pycache__", "**/.*"]
+exclude = [".logs/**", "**/.venv/**", "**/.vscode-server/", "/usr/*", "**/node_modules", "**/__pycache__", "**/.*"]
 include = ["ampapi"]
 useLibraryCodeForTypes = true
 reportIncompatibleMethodOverride = false
@@ -127,8 +129,11 @@ build-backend = "setuptools.build_meta"
 
 [dependency-groups]
 dev = [
-    "asqlite>=2.0.0",
+    "neko-devkit",
 ]
+
+[tool.uv.sources]
+neko-devkit = { git = "ssh://git@github.com/k8thekat/neko_devkit.git", rev = "v0.1.0" }
 
 [tool.check_code]
 # unit_test.py is a test file that calls a live AMP server, so pyright skips it as Ruff does.

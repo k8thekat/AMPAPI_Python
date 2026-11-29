@@ -4,9 +4,8 @@
         {
             "label": "Docstring: Add/Update Attributes (current class)",
             "type": "shell",
-            "command": "python3",
+            "command": "${workspaceFolder}/.venv/bin/neko-docstring-attrs",
             "args": [
-                "${workspaceFolder}/numpy_template/docstring_attrs.py",
                 "${file}",
                 "--line",
                 "${lineNumber}",
@@ -22,9 +21,8 @@
         {
             "label": "Docstring: Preview Attributes diff (current class)",
             "type": "shell",
-            "command": "python3",
+            "command": "${workspaceFolder}/.venv/bin/neko-docstring-attrs",
             "args": [
-                "${workspaceFolder}/numpy_template/docstring_attrs.py",
                 "${file}",
                 "--line",
                 "${lineNumber}"

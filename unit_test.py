@@ -37,11 +37,11 @@ from ampapi.modules import (
 LOGGER: logging.Logger = logging.getLogger(__name__)
 # _response_dir = Path(__file__).parent / "_responses"
 # These tests read our 2.8.0.8 ADS captures
-_response_dir = Path(__file__).parent / "_responses" / "2.8.0.8" / "ads"
+_response_dir = Path(__file__).parent / ".responses" / "2.8.0.8" / "ads"
 
 
 def _load_response(filename: str) -> dict[str, Any] | list[Any]:
-    """Load a saved JSON response file from _responses/."""
+    """Load a saved JSON response file from .responses/."""
     path = _response_dir / filename
     with path.open(encoding="utf-8") as f:
         return json.load(f)
@@ -65,8 +65,8 @@ def _assert_keys_match(entry: dict[str, Any], dataclass_type: type[Any]) -> None
 
 
 def get_api_params(section: str) -> APIParams:
-    """Create our APIParams from the local.ini."""
-    file: Path = Path("./local.ini")
+    """Create our APIParams from the .local.ini."""
+    file: Path = Path("./.local.ini")
     if file.is_file():
         settings = ConfigParser(converters={"list": lambda setting: [value.strip() for value in setting.split(",")]})
         settings.read(filenames=file.as_posix())
@@ -126,7 +126,7 @@ async def capture_responses(section: str = "LIVE") -> list[EndpointResult]:
     Parameters
     ----------
     section: :class:`str`
-        The local.ini section to use for credentials, by default "LIVE".
+        The .local.ini section to use for credentials, by default "LIVE".
 
     Returns
     -------
@@ -194,7 +194,7 @@ async def capture_ads_responses(section: str = "LIVE") -> list[EndpointResult]:
     Parameters
     ----------
     section: :class:`str`
-        The local.ini section to use for credentials, by default "LIVE".
+        The .local.ini section to use for credentials, by default "LIVE".
 
     Returns
     -------
@@ -286,7 +286,7 @@ async def capture_instance_responses(section: str = "LIVE") -> list[EndpointResu
     Parameters
     ----------
     section: :class:`str`
-        The local.ini section to use for credentials, by default "LIVE".
+        The .local.ini section to use for credentials, by default "LIVE".
 
     Returns
     -------
@@ -352,7 +352,7 @@ async def capture_all_responses(section: str = "LIVE") -> dict[str, list[Endpoin
     Parameters
     ----------
     section: :class:`str`
-        The local.ini section to use for credentials, by default "LIVE".
+        The .local.ini section to use for credentials, by default "LIVE".
 
     Returns
     -------

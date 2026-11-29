@@ -10,9 +10,12 @@ todo
 docs/build*
 **.dump
 **/dumps
-**/local.ini
 CLAUDE.md
 **/api_spec_sheets/diffs
-*local_data/
-_responses/
 .scripts/
+
+# Ignored files and folders take a `.` prefix
+**/.local.ini
+.local_data/
+.logs/
+.responses/

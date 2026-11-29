@@ -10,15 +10,15 @@ library's request handling can't hide what the API returned.
     Sanitizing needs `ampapi` importable, otherwise the dump falls back to raw and says so.
     Pass ``-raw`` to keep AMP's original keys.
 
-Reads credentials from `local.ini` next to this file. Usage::
+Reads credentials from `.local.ini` next to this file. Usage::
 
     python controller_dump.py                      # dumps the CONTROLLER section
     python controller_dump.py -section TARGET      # dumps the TARGET section
-    python controller_dump.py -out ./_responses    # choose the output directory
+    python controller_dump.py -out ./.responses    # choose the output directory
     python controller_dump.py -raw                 # keep AMP's PascalCase keys
 
 Every response is written to ``{out}/{endpoint}.json`` using the same lowercase naming the
-library uses, so the files drop straight into ``_responses/``.
+library uses, so the files drop straight into ``.responses/``.
 """
 
 from __future__ import annotations
@@ -201,14 +201,15 @@ class Dumper:
 
 
 def main() -> None:
-    """Read local.ini and run the dump."""
+    """Read .local.ini and run the dump."""
     parser = argparse.ArgumentParser(description="Dump AMP API responses from a Controller/Target.")
-    parser.add_argument("-section", default="CONTROLLER", help="local.ini section to use, default CONTROLLER.")
+    parser.add_argument("-section", default="CONTROLLER", help=".local.ini section to use, default CONTROLLER.")
     parser.add_argument(
-        "-out", default="./_responses/controller_setup",
-        help="Output directory, default ./_responses/controller_setup so these stay separate from the ADS dumps.",
+        "-out",
+        default="./.responses/controller_setup",
+        help="Output directory, default ./.responses/controller_setup so these stay separate from the ADS dumps.",
     )
-    parser.add_argument("-ini", default="./local.ini", help="Path to local.ini, default ./local.ini.")
+    parser.add_argument("-ini", default="./.local.ini", help="Path to .local.ini, default ./.local.ini.")
     parser.add_argument("-raw", action="store_true", help="Keep AMP's PascalCase keys instead of sanitizing to snake_case.")
     args = parser.parse_args()
 

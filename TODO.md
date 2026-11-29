@@ -41,6 +41,15 @@ Items carry a stable number (#N) for reference; `.local_data/plans/todo_index.md
 
 ---
 
+## neko_devkit
+Moving onto Kat's shared dev library, one repo per batch (Claude_Tools #5.4). The steps are in neko_devkit's README.
+
+---
+
+- (#48) Move onto neko_devkit, after GarlandToolsAPI_wrapper proves the pattern.
+    - (#48.4) Run `neko-secrets` before the push, so the changelog workflow can install neko_devkit, then check its
+      first run.
+
 ## Issues
 
 ---

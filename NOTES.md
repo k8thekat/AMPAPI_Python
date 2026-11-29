@@ -194,7 +194,7 @@ How #45 handles it (Kat 2026-11-05: a separate function, so the password session
 
 ## GenericModule/ImportConfig
 
-Checked live on vm1's ETLTest01 (AMP 2.8.0.8, 2026-11-24). The capture is `_responses/2.8.0.8/generic/importconfig.json`.
+Checked live on vm1's ETLTest01 (AMP 2.8.0.8, 2026-11-24). The capture is `.responses/2.8.0.8/generic/importconfig.json`.
 - `filename` is a `ConfigFile` path from the template's `metaconfig.json`, relative to `App.BaseDirectory`
   (`etmain/etl_server.cfg`). The path from the Instance's root gave empty lists.
 - AMP only reads an entry marked `"Importable": true`. Without it, every list is empty and nothing is logged.
@@ -255,7 +255,7 @@ calls `super(TheClass, cls)`: a bare `super()` in a classmethod of a `slots=True
 plan cache inline and binding each nested `from_response` once made it ~5% faster than `build` (Updates 210 -> 199 us).
 `Messages` are AMP's push events, and what `parameters` holds depends on `message` (#26). Captured live on vm1,
 2026-10-23/24, by triggering each event and polling `get_updates`. One raw example of each is in
-`_responses/2.8.0.8/push_events/` (`ads.json`, `target.json`, `minecraft.json`, `generic.json`), and the full table is
+`.responses/2.8.0.8/push_events/` (`ads.json`, `target.json`, `minecraft.json`, `generic.json`), and the full table is
 in the #26 plan.
 - `ADSModule/metrics` sends the `MessageParameters` dict.
 - `Core/refreshTask` sends a whole running task (the `RunningTask` keys), and `Core/removeTask` sends the finished
@@ -318,17 +318,17 @@ Found while triggering them (vm1, 2026-10-24):
   Patreon Supporter licence since the OIDC tests (its `feature_set` adds `Templating`, `SSOLogins`, `InstanceMigration`
   and more). There, `GetProvisionFitness` and the
   "Local Instances" Target's `fitness` both answer the same 11 keys, now `Provision` and `Fitness`. vm2, still on
-  Professional, answers null for both. The capture is `_responses/2.8.0.8/ads/getprovisionfitness.json`.
+  Professional, answers null for both. The capture is `.responses/2.8.0.8/ads/getprovisionfitness.json`.
   `deploy_template` then worked on vm1: AMP logged "Evaluated 2 deployment target(s)", chose "Local Instance Manager
   (score 0.33)" and created the Instance. The answer is a `RunningTask` that also carries `ActionResult`'s `status`,
-  `reason`, `support_url` and `support_title`, with no key drift (`_responses/2.8.0.8/ads/deploytemplate.json`).
+  `reason`, `support_url` and `support_title`, with no key drift (`.responses/2.8.0.8/ads/deploytemplate.json`).
   A refused deploy answers the same shape with `status` false and AMP's text in `reason`, which raises
   `AMPAPIResponseError` (eg. "Template has no module or base template specified"). A template's `module` is the
   `module_name` from `GetSupportedApplications`, eg. `Minecraft`. With `MinecraftModule`, AMP answered "Couldn't
   determine OS compatibility".
   - `score_zero_factors` was `[]` in every answer, so its entries are still `Any`.
 - `UpgradeInstance` answers with the same shape as `DeployTemplate`: a `RunningTask` that also carries `status` and
-  `reason` (vm1, 2026-11-25, `_responses/2.8.0.8/ads/upgradeinstance.json`). 5.0's wrapper checked for an
+  `reason` (vm1, 2026-11-25, `.responses/2.8.0.8/ads/upgradeinstance.json`). 5.0's wrapper checked for an
   `ActionResult`, so it raised `AMPAPIKeyError` on every call although the upgrade task started. Fixed in 5.1.0.
 - `InstanceDatastore.to_dict()` had the same problem, although `add_datastore` and `update_datastore` send it as one
   nested object (#43, see "Endpoint shapes confirmed on the VMs"). AMP reads the nested object's keys by name too.
@@ -448,10 +448,10 @@ Instance sends. A stopped Instance reports its `metrics` as `{}`.
 
 ## Captured responses
 
-`controller_dump.py -section LIVE -out ./_responses` captures responses from a live setup (it hits
+`controller_dump.py -section LIVE -out ./.responses` captures responses from a live setup (it hits
 the server, so not unattended). The `[LIVE]` login needs `bridge.use_2fa = True`, its TOKEN is the TOTP secret.
 
-`_responses/` is grouped by AMP version and then by kind (#31, 2026-10-24; Kat: "naming the instance for a response
+`.responses/` is grouped by AMP version and then by kind (#31, 2026-10-24; Kat: "naming the instance for a response
 seems un-needed"). CONTRIBUTING.md shows the layout. In each version folder, `ads/`, `minecraft/` and `generic/` hold
 one capture per endpoint, and a Target's, a live panel's or another game's answer sits in a subfolder (`target/`,
 `live/`, `tf2/`, ...) only where its shape differs. `push_events/` holds the `get_updates` push event examples by kind.
@@ -494,7 +494,7 @@ Ruff, pyright, Sphinx and the style rules together.
 `unit_test.py` at the repo root is untracked and hits a live AMP Instance - do not run it
 unattended.
 
-Captured responses live in `_responses/`. A TypedDict built from a dataclass definition instead of
+Captured responses live in `.responses/`. A TypedDict built from a dataclass definition instead of
 a captured payload is a guess; `getscheduledata.json` exposed two dataclasses (`Methods`, `Triggers`)
 that raised `TypeError` on their own documented response because fields were missing.
 
@@ -515,7 +515,7 @@ behind it, so it starts in a second, needs no download, and nothing breaks if it
   - `FakeGame: player FakePlayerN left id 76561198000000N`
 
   After that it idles until stopped.
-- **What AMP makes of it** (examples in `_responses/2.8.0.8/push_events/generic.json`): `Core/userlistchanged`
+- **What AMP makes of it** (examples in `.responses/2.8.0.8/push_events/generic.json`): `Core/userlistchanged`
   for each join and leave, `GenericModule/ServerInfoChanged` (`server_version`) and
   `GenericModule/ServerAuthURLPrompt` (`url`), plus console entries in `get_updates` and the usual task events.
 - **The patterns** are in `GenericModule.kvp`. `App.ExecutableLinux=fakegame.sh`, `Console.AppReadyRegex`,
@@ -534,7 +534,7 @@ behind it, so it starts in a second, needs no download, and nothing breaks if it
 
 On Kat's rig the KVM test VMs are managed by `.scripts/vms.py` (gitignored, like `local.py`): `vm1` AMP2 Controller,
 `vm2` AMP2 Target, `vm3` AMP3 beta. `.venv/bin/python .scripts/vms.py status|start|stop|refresh-urls|...`; their AMP
-logins are the `[VM_*]` sections of `local.ini`. The host setup is in `.local_data/plans/headless_vms.md`.
+logins are the `[VM_*]` sections of `.local.ini`. The host setup is in `.local_data/plans/headless_vms.md`.
 `getamp.sh` installs AMP unattended with `USE_ANSWERS=1`, but always pass `ANSWER_SYSPASSWORD`: left empty it stays
 empty and the install fails creating the `amp` user. A fresh ADS has no mode; set `ADSModule.ADS.Mode` to
 Controller before pairing a Target.

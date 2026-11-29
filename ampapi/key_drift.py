@@ -187,7 +187,7 @@ class KeyDriftCheck:
         checker = KeyDriftCheck()                     # reads the wrappers once
         checker.shapes["Core/GetStatus"]              # (StatusResponse,)
         checker.check("Core/GetStatus", data)         # (StatusResponse, KeyDrift), or None
-        checker.check_directory(Path("_responses"))   # writes _responses/key_drift.md
+        checker.check_directory(Path(".responses"))   # writes .responses/key_drift.md
 
 
     Attributes

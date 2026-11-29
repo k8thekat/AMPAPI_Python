@@ -75,15 +75,6 @@ wheels = [
 ]
 
 [[package]]
-name = "asqlite"
-version = "2.0.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/c3/c6/8349e97598590d1da0675b7ffbbb1c6293af5e9421d0c8683552e1ccab1b/asqlite-2.0.0.tar.gz", hash = "sha256:97645200037f822c170e7dafa8b8422f85983a36e03060e47dcd932c0e1714a3", size = 9077, upload-time = "2024-06-25T12:15:35.711Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/1b/29/bc22327700c07d08894dfcbfb5a82349f533a0190171b3fd2d8b7dc7b8c8/asqlite-2.0.0-py3-none-any.whl", hash = "sha256:271b4206dbab14da93ff191fb03f3166d11d8feec90467653762636810f040b5", size = 8899, upload-time = "2024-06-25T12:15:34.501Z" },
-]
-
-[[package]]
 name = "attrs"
 version = "25.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -103,7 +94,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "asqlite" },
+    { name = "neko-devkit" },
 ]
 
 [package.metadata]
@@ -114,7 +105,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "asqlite", specifier = ">=2.0.0" }]
+dev = [{ name = "neko-devkit", git = "ssh://git@github.com/k8thekat/neko_devkit.git?rev=v0.1.0" }]
 
 [[package]]
 name = "frozenlist"
@@ -322,6 +313,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fd/34/03f1d204d698c408f4754c969882609b6b7a902c0e3d16a7033f219cdeda/multidict-6.9.1-cp315-cp315t-win_arm64.whl", hash = "sha256:501ed8b02a5990c67a91c732843609d43a6be1f7576fcdfc867331239f37fbd3", size = 58742, upload-time = "2026-09-21T17:59:01.726Z" },
     { url = "https://files.pythonhosted.org/packages/be/59/e26cb779be4c591d1a910f59d29aca9fba4de70349840a833beba2652371/multidict-6.9.1-py3-none-any.whl", hash = "sha256:7bf6478188f4e47bf5686e8a33da4ae28bf43b1b2528d9ee144d28492bfac60b", size = 19176, upload-time = "2026-09-21T17:59:03.501Z" },
 ]
+
+[[package]]
+name = "neko-devkit"
+version = "0.1.0"
+source = { git = "ssh://git@github.com/k8thekat/neko_devkit.git?rev=v0.1.0#589e435f16ef6c67885254ab539bbe816aa26be3" }
 
 [[package]]
 name = "propcache"

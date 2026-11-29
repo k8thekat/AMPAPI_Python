@@ -68,7 +68,7 @@ $ A line after it is kept unless it also starts with `$`, so prefix every line t
 
 ## Talking to a live AMP server
 
-Credentials live in `local.ini` at the repo root, which is gitignored. Each section is one AMP setup:
+Credentials live in `.local.ini` at the repo root, which is gitignored. Each section is one AMP setup:
 
 ```ini
 [LIVE]
@@ -80,13 +80,13 @@ TOKEN = your_2fa_secret
 ```
 
 `unit_test.py` and `controller_dump.py` call a real AMP server, so point them at a setup where that is fine,
-and never run them unattended. Captured responses go in `_responses/`, which is also gitignored, because
+and never run them unattended. Captured responses go in `.responses/`, which is also gitignored, because
 they carry session IDs and user names.
 
-`_responses/` is grouped by AMP version, then by the kind of answer, not by the Instance that gave it:
+`.responses/` is grouped by AMP version, then by the kind of answer, not by the Instance that gave it:
 
 ```
-_responses/<AMP version>/
+.responses/<AMP version>/
     ads/            the Controller's answers; ads/target/ and ads/live/ hold a Target's or a live panel's answer
                     only where its shape differs
     minecraft/      a Minecraft Instance; minecraft/target/ and minecraft/live/ as above
@@ -96,7 +96,7 @@ _responses/<AMP version>/
 ```
 
 A variant goes in a subfolder instead of a suffixed file name because a capture is matched to its endpoint by its
-file name. `controller_dump.py` writes to `_responses/controller_setup/` by default, so sort a new dump into this
+file name. `controller_dump.py` writes to `.responses/controller_setup/` by default, so sort a new dump into this
 layout afterwards.
 
 ## Dev tools
@@ -119,14 +119,14 @@ Every wrapper method takes `to_file` and `path`, and writes the sanitized respon
 ```python
 from pathlib import Path
 
-captures = Path("_responses/2.8.0.8/minecraft")
+captures = Path(".responses/2.8.0.8/minecraft")
 await instance.get_status(format_data=False, to_file=True, path=captures)
 ```
 
 To capture a whole Controller/Target setup in one go, use `controller_dump.py`:
 
 ```bash
-python controller_dump.py -section LIVE -out ./_responses
+python controller_dump.py -section LIVE -out ./.responses
 ```
 
 ### Checking for key drift
@@ -167,7 +167,7 @@ from ampapi.key_drift import KeyDriftCheck
 checker = KeyDriftCheck()
 checker.shapes["Core/GetStatus"]                 # (StatusResponse,)
 checker.check("Core/GetStatus", data)            # (StatusResponse, KeyDrift), or None if no shape is known
-drifted = checker.check_directory(Path("_responses/2.8.0.8"))   # writes _responses/2.8.0.8/key_drift.md
+drifted = checker.check_directory(Path(".responses/2.8.0.8"))   # writes .responses/2.8.0.8/key_drift.md
 ```
 
 The report lists every drifted capture, the empty ones (`[]` or `null`), and any with no known shape. A
