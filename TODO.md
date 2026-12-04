@@ -19,6 +19,7 @@ The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 w
 ---
 
 - (#3-70) Publish the 6.0.0 betas to PyPI as pre-releases from AMP3-beta, then 6.0.0 when AMP 3 is out (steps in NOTES.md, "Releases").
+- (#3-72) Recheck the upstream reports and capture AMP's replies on the next AMP 3 release.
 
 ## README.md and samples/
 
@@ -39,7 +40,7 @@ The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 w
     - Group D, uncatchable errors. *DONE* (#3-51.9)
     - Groups E (names), F (types) and H (docs). *DONE* (#3-51.10)
 - (#3-51.11) Shard infra and preferences as `AMPSettings` objects, built from keywords or read from AMP, where the update calls send only the fields set. *DONE*
-- (#3-51.10f) Request TypedDicts: `NotRequired` for keys the library leaves out, `Optional` only for keys sent as null.
+- (#3-51.10f) Request TypedDicts: `NotRequired` for keys the library leaves out, `Optional` only for keys sent as null. *DONE*
 - (#3-56) Match the library to AMP's own OpenAPI document (`.local_data/plans/openapi_compare/plan.md`).
     - The shards area. *DONE* (#3-56.6)
     - Spires and platform. *DONE* (#3-56.7)
@@ -48,6 +49,8 @@ The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 w
 - (#3-65) Bring the library up to AMP 3.0.2 "Neptune": diff its OpenAPI against 3.0.1's, recheck the U reports its release notes touch, and reword the docs that still name 3.0.1. *DONE*
 - (#3-67) `Preferences.default()`: a `Preferences` holding the web panel's default for each preference, to reset them through `update_preferences`. *DONE*
 - (#3-68) Docstrings: one meaning per word (CODING_STYLE.md §20), the 8 `param-as-noun` and 30 repeated-word sentences `land_check.py` found. *DONE*
+- (#3-71) Settle the `# TODO:` markers that AMP 3.0.2's replies can confirm. The Steam player fields wait for a Steam game.
+- (#3-73) Reword the older docstrings, comments and README the full-library style check flags. *DONE*
 
 ## ampapi/panel.py
 

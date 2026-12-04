@@ -165,8 +165,8 @@ class TaskModule(Base):
         Endpoint: ``GET /api/tasks/{tenant_id}/{task_id}``
 
         Unlike :meth:`get_running_tasks`, this call isn't limited to the logged in user's own tasks, and the record stays
-        after the task leaves that list. A shard move's task has no record here (404), only an entry in
-        :meth:`get_running_tasks`.
+        after the task leaves that list. A shard move's task has no record here, so this call answers 404 for it. The
+        move's task only shows as an entry in :meth:`get_running_tasks`.
 
         Parameters
         ----------
@@ -178,7 +178,7 @@ class TaskModule(Base):
         Returns
         -------
         :class:`TaskResponse`
-            The task and its steps; not the same shape as a :class:`RunningTask`.
+            The task and its steps, in a different shape from a :class:`RunningTask`.
 
         Raises
         ------

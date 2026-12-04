@@ -121,7 +121,7 @@ class Shard:
     The panel makes these shard objects, of its `shard_class`, from :meth:`Panel.get_shards`, :meth:`Panel.get_shard`,
     :meth:`Panel.create_shard`, :meth:`clone` and a spire's :meth:`Spire.get_shards`, and keeps one object for each
     shard. Each method calls the panel's method of the same purpose with this shard's ID, eg. :meth:`start` is
-    :meth:`ShardModule.start_shard` and :meth:`create_gateway` is :meth:`NetworkModule.create_gateway`; the panel's
+    :meth:`ShardModule.start_shard` and :meth:`create_gateway` is :meth:`NetworkModule.create_gateway`. The panel's
     method documents the parameters, reply and errors.
 
     Two shard objects are equal, and hash the same, when they have the same ID, so they work in sets and as dict keys.
@@ -168,7 +168,7 @@ class Shard:
     session: Session
     # _module: ShardModule
     _module: Panel
-    # The whole `create_shard` reply, or None for a shard that didn't come from it; only the properties read it.
+    # The whole `create_shard` reply, or None for a shard that didn't come from it. Only the properties read it.
     _created: Optional[ShardCreatedResponse]
 
     # def __init__(self, module: ShardModule, data: ShardResponse, *, auto_state: Optional[bool] = None) -> None:
@@ -1265,7 +1265,8 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/disk-warning/ack``
 
-        It silences only the first, advisory level, and AMP clears it once a scan finds the shard back under the limit.
+        The dismissal silences only the first, advisory level. AMP clears `diskWarningAcked` once a scan finds the shard
+        back under the limit.
 
         Parameters
         ----------
@@ -1370,7 +1371,8 @@ class ShardModule(Base):
         Returns
         -------
         Union[:class:`ShardExtractResponse`, None]
-            How many files came out of the archive, for a copy out of one (a 200); `None` for any other copy (a 204).
+            How many files came out, for a copy out of an archive (a 200).
+            - `None` for any other copy (a 204).
 
         """
         return await self._request(method="POST", path=f"/api/shards/{shard_id}/files/copy", data={"from": source, "to": destination})
@@ -1503,7 +1505,7 @@ class ShardModule(Base):
         trigger : :class:`ScheduleTrigger`
             When it runs, eg. ``{"type": "interval", "interval": "01:00:00"}``.
         steps : list[:class:`ScheduleStep`]
-            What it does, in order; can be empty. See :meth:`get_shard_schedule_catalog` for the tasks.
+            What it does, in order. An empty list is allowed. See :meth:`get_shard_schedule_catalog` for the tasks.
         description : Union[:class:`str`, None], optional
             A description, by default None. AMP trims it.
         run_timeout : Union[:class:`str`, None], optional
@@ -1574,13 +1576,14 @@ class ShardModule(Base):
         return await self._request(method="POST", path=path)
 
     async def delete_shard(self, shard_id: str) -> ShardResponse:
-        """Delete a shard. It stays, marked deleted, until :meth:`purge_shard`; :meth:`restore_shard` brings it back.
+        """Delete a shard. It stays, marked deleted, until :meth:`purge_shard`.
 
         |coro|
 
         Endpoint: ``DELETE /api/shards/{shard_id}``
 
-        Most calls on a deleted shard answer 409 (``"shards.error.deleted"``).
+        :meth:`restore_shard` brings the shard back. Most calls on a deleted shard answer 409
+        (``"shards.error.deleted"``).
 
         Parameters
         ----------
@@ -1781,7 +1784,8 @@ class ShardModule(Base):
         shard_id : :class:`str`
             The shard's ID.
         paths : list[:class:`str`]
-            The files and folders; a folder comes with everything in it.
+            The files and folders.
+            - A folder comes with everything in it.
 
         Returns
         -------
@@ -1847,8 +1851,8 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/files/extract``
 
-        A file the logged in user may not write, or a file AMP writes itself from the settings, is skipped rather than
-        failing the rest of the archive.
+        A file the logged in user may not write, or a file AMP writes itself from the settings, is skipped. The rest of
+        the archive is still extracted.
 
         Parameters
         ----------
@@ -1869,7 +1873,8 @@ class ShardModule(Base):
         Raises
         ------
         AMPAPIRequestError
-            **400** - If `path` isn't an archive.
+            **400** - If `path` isn't an archive AMP can read, eg. a file that isn't a zip `files.error.archiveUnreadable`.
+            The error's `params` name the `file`.
 
         """
         data: ShardExtractRequest = {"path": path, "destination": destination, "overwrite": overwrite}
@@ -1985,9 +1990,9 @@ class ShardModule(Base):
 
         Endpoint: ``GET /api/shards/{shard_id}/disk``
 
-        AMP only answers it for a shard with a disk limit, its `ShardInfraSettings.disk_limit_mb`; for any other
-        it is a 204, running or stopped and even after :meth:`SpireModule.rescan_spire_usage`. It is the spire's last
-        disk scan, not measured on the call. An exceeded limit doesn't list the shard in
+        AMP only answers it for a shard with a disk limit, its `ShardInfraSettings.disk_limit_mb`. Any other shard gets
+        a 204, running or stopped and even after :meth:`SpireModule.rescan_spire_usage`. The figures are the spire's
+        last disk scan, because the call doesn't measure the disk. An exceeded limit doesn't list the shard in
         :meth:`Panel.get_shards_awaiting_action`. AMP stops the shard at the first disk scan that finds it over the limit.
 
         Parameters
@@ -2316,7 +2321,8 @@ class ShardModule(Base):
         Returns
         -------
         Union[:class:`ShardMigration`, None]
-            The move, its `status` a :class:`MigrationStatus`; `None` when there's none (a 204).
+            The move, its `status` a :class:`MigrationStatus`.
+            - `None` when the shard has no move (a 204).
 
         """
         result: Optional[dict[str, Any]] = await self._request(method="GET", path=f"/api/shards/{shard_id}/migration")
@@ -2383,7 +2389,7 @@ class ShardModule(Base):
         Returns
         -------
         :class:`ShardScheduleResponse`
-            The schedule, with how it last ran; the same as its entry in :meth:`get_shard_schedules`.
+            The schedule, with how it last ran. It matches the schedule's entry in :meth:`get_shard_schedules`.
 
         Raises
         ------
@@ -2487,7 +2493,7 @@ class ShardModule(Base):
 
         Endpoint: ``GET /api/shards/{shard_id}/settings/{field_name}/candidates``
 
-        Only a setting with a `valueSourceId` has them; an enum lists its values in `enumValues` instead.
+        Only a setting with a `valueSourceId` has them. An enum setting lists its values in `enumValues` instead.
 
         Parameters
         ----------
@@ -2496,7 +2502,8 @@ class ShardModule(Base):
         field_name : :class:`str`
             The setting's `fieldName`, eg. ``"MinecraftVersion"``.
         refresh : :class:`bool`, optional
-            If AMP should fetch the list again rather than use its copy or not, by default False.
+            If AMP should fetch the list again or not, by default False.
+            - With `False`, AMP answers from its copy.
 
         Returns
         -------
@@ -2736,7 +2743,7 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/migration/spire``
 
-        AMP answers at once (202) and a ``"ShardMigration"`` task copies the files; follow it with
+        AMP answers at once (202) and a ``"ShardMigration"`` task copies the files. Follow the move with
         :meth:`get_shard_migration`. The shard's `spireId` and `datastoreId` change straight away.
 
         .. note::
@@ -2827,7 +2834,8 @@ class ShardModule(Base):
         Returns
         -------
         list[:class:`str`]
-            The next five times, ISO 8601; empty for an event trigger.
+            The next five times, ISO 8601.
+            - Empty for an event trigger.
 
         Raises
         ------
@@ -2871,7 +2879,7 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/restart``
 
-        Follow it with :meth:`get_shard_state`; AMP answers before the game is back.
+        AMP answers before the game is back, so follow the restart with :meth:`get_shard_state`.
 
         - The restart waits for the ports the game's old run held to be free before it starts the game again.
         - While it waits, the shard's `ShardStatus.status` reads `ShardState.starting`, and its
@@ -2935,7 +2943,7 @@ class ShardModule(Base):
         Returns
         -------
         :class:`Snapshot`
-            The snapshot being restored; follow the restore with :meth:`get_shard_snapshots`.
+            The snapshot being restored. Follow the restore with :meth:`get_shard_snapshots`.
 
         Raises
         ------
@@ -3007,7 +3015,8 @@ class ShardModule(Base):
         session_id : :class:`str`
             The upload's `sessionId` from :meth:`start_shard_file_upload`.
         chunk : :class:`bytes`
-            The bytes that follow the ones AMP holds, at most 16 MB; the web panel sends 8 MiB at a time.
+            The next part of the file, after the bytes AMP holds, at most 16 MB.
+            - The web panel sends 8 MiB at a time.
 
         Returns
         -------
@@ -3083,9 +3092,16 @@ class ShardModule(Base):
             The shard. Its short `name` doesn't change with the display name.
 
         """
-        data: ShardDetailsRequest = {"displayName": display_name, "description": description, "tags": tags}
         # We only send what changes, AMP keeps a value that's left out.
-        return await self._request(method="PATCH", path=f"/api/shards/{shard_id}", data=self._without_none(mapping=data))
+        data: ShardDetailsRequest = {}
+        if display_name is not None:
+            data["displayName"] = display_name
+        if description is not None:
+            data["description"] = description
+        if tags is not None:
+            data["tags"] = tags
+
+        return await self._request(method="PATCH", path=f"/api/shards/{shard_id}", data=data)
 
     # TODO: Reword the warning and Raises once AMP lets a deny be undone and answers a bad `state` with a 400 (U24a, U24b).
     # As of AMP 3.0.2 the undo of a deny is still answered 403 "files.acl.error.notYoursToGrant".
@@ -3111,7 +3127,8 @@ class ShardModule(Base):
         path : :class:`str`
             The path.
         changes : list[:class:`FileACLChange`]
-            The changes, each a principal, a verb and the state to give it; ``"inherit"`` clears an explicit state.
+            The changes, each a principal, a verb and the state to give it.
+            - ``"inherit"`` clears an explicit state.
 
         Returns
         -------
@@ -3254,11 +3271,13 @@ class ShardModule(Base):
         await self._request(method="POST", path=f"/api/shards/{shard_id}/schedules/{schedule_id}/enabled", data={"enabled": enabled})
 
     async def set_shard_settings(self, shard_id: str, values: SettingValues) -> None:
-        """Change some of a shard's game settings; AMP rewrites the game's config files to match.
+        """Change some of a shard's game settings.
 
         |coro|
 
         Endpoint: ``PATCH /api/shards/{shard_id}/settings``
+
+        AMP rewrites the game's config files to match.
 
         Once each required setting has a value, a shard held waiting on them (`ShardStatus.awaits_settings`) has its
         `ShardStatus.status` changed to `ShardState.stopped`. Giving the values doesn't start the shard.
@@ -3363,8 +3382,8 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/start``
 
-        Follow the start with :meth:`get_shard_state`; AMP answers before the game is up. A shard that was never updated
-        starts too, then fails after pulling its container, so run :meth:`update_shard` first.
+        AMP answers before the game is up, so follow the start with :meth:`get_shard_state`. A shard that was never
+        updated starts too, then fails after pulling its container, so run :meth:`update_shard` first.
 
         Parameters
         ----------
@@ -3435,8 +3454,8 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/migration``
 
-        AMP answers at once (202); follow it with :meth:`get_shard_migration`. The shard's `datastoreId` changes
-        straight away. A shard with files leaves its old folder as an ``"Orphan"`` in the old datastore, until
+        AMP answers at once (202), so follow the move with :meth:`get_shard_migration`. The shard's `datastoreId`
+        changes straight away. A shard with files leaves its old folder as an ``"Orphan"`` in the old datastore, until
         :meth:`SpireModule.purge_spire_orphan_directory`. To move it to another spire, use :meth:`migrate_shard_to_spire`.
 
         Parameters
@@ -3444,7 +3463,7 @@ class ShardModule(Base):
         shard_id : :class:`str`
             The shard's ID.
         target_datastore_id : :class:`str`
-            The datastore to move it to; see :meth:`get_shard_migration_targets`.
+            The datastore to move the shard to. See :meth:`get_shard_migration_targets`.
 
         Raises
         ------
@@ -3462,9 +3481,9 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/stop``
 
-        Follow it with :meth:`get_shard_state`; AMP answers before the game has stopped. A game still running after its
-        template's `TemplateLifecycle.exitTimeout` is killed (``"shards.msg.stopGraceExpired"``). :meth:`kill_shard`
-        kills a game at once.
+        AMP answers before the game has stopped, so follow the stop with :meth:`get_shard_state`. A game still running
+        after its template's `TemplateLifecycle.exitTimeout` is killed (``"shards.msg.stopGraceExpired"``).
+        :meth:`kill_shard` kills a game at once.
 
         A stop of a shard that is updating aborts the update (``"Update aborted"``), as :meth:`abort_shard_update` does.
         :meth:`TaskModule.cancel_task` doesn't end an update.
@@ -3533,7 +3552,7 @@ class ShardModule(Base):
         Returns
         -------
         :class:`Snapshot`
-            The snapshot, still running; follow it with :meth:`get_shard_snapshots`.
+            The snapshot, still running. Follow the snapshot with :meth:`get_shard_snapshots`.
 
         Raises
         ------
@@ -3584,7 +3603,7 @@ class ShardModule(Base):
         Returns
         -------
         :class:`ShardUpdateResponse`
-            The update's task ID; follow the task with :meth:`TaskModule.get_running_tasks`, or with
+            The update's task ID. Follow the task with :meth:`TaskModule.get_running_tasks`, or with
             :meth:`TaskModule.get_task` for each step.
 
         Raises
@@ -3592,7 +3611,7 @@ class ShardModule(Base):
         AMPAPIRequestError
             **409** - If an update is already running.\n
             **409** - If the download needs a Steam login the shard doesn't have `shards.error.steamLoginRequired`.
-            See :meth:`set_shard_credential`. The code is from the web panel's source, not seen live.
+            See :meth:`set_shard_credential`. The code is known only from the web panel's source.
 
         """
         return await self._request(method="POST", path=f"/api/shards/{shard_id}/update")
@@ -3700,8 +3719,11 @@ class ShardModule(Base):
 
         AMP replaces the whole schedule on a PUT, eg. a `timeout` left out goes back to 30 minutes, so we read the
         schedule first and send the rest of it back as it was. Two calls at once on one schedule can still undo each
-        other. The user who changes it becomes the one its runs act as, and AMP clears a refusal it recorded (and,
-        saved enabled, the reason it turned the schedule off).
+        other.
+
+        - The schedule's runs act as the logged in user from then on.
+        - AMP clears a refusal it recorded for the schedule.
+        - A schedule saved enabled also loses the reason AMP turned it off.
 
         A webhook step's `url` or `body` sent back as ``"[withheld]"`` keeps what AMP holds, so a user who can't read
         them can still save the schedule.
@@ -3763,8 +3785,8 @@ class ShardModule(Base):
 
         Endpoint: ``PUT /api/shards/{shard_id}/snapshots/{snapshot_id}/meta``
 
-        AMP replaces all three, so pass the ones to keep as they are, eg. from :meth:`get_shard_snapshots`; ``""``
-        clears the name or description.
+        AMP replaces the name, description and stickiness together, so pass the values to keep as they are, eg. from
+        :meth:`get_shard_snapshots`. ``""`` clears the name or description.
 
         Parameters
         ----------
@@ -3837,10 +3859,11 @@ class ShardModule(Base):
         AMPAPIUploadError
             If AMP already holds part of an upload to `path` and `resume` is False, or holds more bytes than `content`
             has whatever `resume` says. No chunk is sent then. It is also raised when AMP stops taking the chunks,
-            rather than sending the same one forever.
+            so the upload doesn't send the same chunk forever.
         AMPAPIRequestError
-            If AMP refuses a chunk or the commit. A note on it names the upload's session ID and the bytes AMP holds,
-            and `resume=True` carries on from there.
+            If AMP refuses the upload's start, a chunk or the commit.
+            - A refused chunk or commit carries a note naming the upload's session ID and the bytes AMP holds, and
+              `resume=True` carries on from there. A refused start has no note.
 
         """
         if chunk_size < 1:

@@ -194,8 +194,8 @@ class SetupModule(Base):
         Returns
         -------
         :class:`BusExpandResponse`
-            How to reach the message bus now, and what became of the port's firewall rule. A firewall `outcome` other
-            than ``"Open"`` is information to act on, not a failed call.
+            How to reach the message bus now, and what became of the port's firewall rule. The call succeeds whatever
+            the firewall `outcome`. An `outcome` other than ``"Open"`` is information to act on.
 
             - ``"Open"``: AMP opened the port.
             - ``"NotManaged"``, ``"Pending"`` or ``"WriteFailed"``: AMP's docs name these outcomes without saying what

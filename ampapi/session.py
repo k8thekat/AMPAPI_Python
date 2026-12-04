@@ -91,7 +91,7 @@ ADDRESS_KEYS = re.compile(r"(host|hosts|address|addresses|ip|ips|display|endpoin
 GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 # Anything else a file name shouldn't hold, eg. the `%` of an escaped file path.
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._{}-]")
-# The reply headers worth keeping in a capture; the rest is transport noise.
+# The reply headers worth keeping in a capture. The rest is transport noise.
 KEEP_HEADERS = ("content-type", "www-authenticate", "set-cookie", "location", "retry-after", "x-")
 
 
@@ -217,7 +217,7 @@ class Session:
     url: str
     username: str
     remember_me: bool
-    # The password for `username`, kept for the logins we make again; `change_expired_password` replaces it.
+    # The password for `username`, kept for the logins we make again. `change_expired_password` replaces it.
     _password: str
     # The aiohttp session requests go through, made on the first request when none was handed to us.
     _session: Optional[ClientSession]
@@ -465,7 +465,8 @@ class Session:
             else:
                 json_body = data
 
-            LOGGER.debug("<%s.%s> | Method: %s | Path: %s | Parameters: %s", __class__.__name__, "_send", method, path, query)
+            # A download's query carries its ticket, so the log gets the same redacted copy a capture does
+            LOGGER.debug("<%s.%s> | Method: %s | Path: %s | Parameters: %s", __class__.__name__, "_send", method, path, redact(query))
             async with self._session.request(
                 method=method,
                 url=self.url + path,
@@ -572,7 +573,7 @@ class Session:
 
         A token we already hold is logged out before the new token replaces it, so the old token's session isn't left
         open on AMP.
-        A failed logout is logged, not raised.
+        A failed logout is logged and never raised.
         """
         if "passwordChangeRequired" in data:
             raise AMPAPIPasswordChangeRequiredError(username=self.username, reason=data["reason"])
@@ -594,7 +595,7 @@ class Session:
     async def _ensure_login(self, used_token: Optional[str] = None) -> None:
         """Log in, or renew, when needed. Calls made at the same time wait for a single shared login.
 
-        A call that waited through a login that failed raises that login's error, rather than sending the same login
+        A call that waited through a login that failed raises that login's error and doesn't send the same login
         again. A renew AMP refuses for anything but an ended session (eg. a 503) is logged, and we keep the token
         until it runs out, trying the renew again after `_renew_retry`.
 
@@ -1021,7 +1022,7 @@ class Session:
         Endpoint: ``POST /api/auth/logout``
 
         Logging out keeps a finished script from leaving its session open on AMP until the session runs out.
-        A failed logout, a timeout included, is logged, not raised. The `ClientSession` closes either way.
+        A failed logout, a timeout included, is logged and never raised. The `ClientSession` closes either way.
 
         """
         try:

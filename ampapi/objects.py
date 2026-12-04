@@ -304,7 +304,7 @@ class ConsoleHistory(AMPObject):
 class ConsoleLine(AMPObject):
     """One console line: the shard hub's `ConsoleLine` event, and each of `ConsoleHistory.lines`.
 
-    The hub's line carries no shard ID; each shard has its own hub connection, which says whose line it is.
+    The hub's line carries no shard ID. Each shard has its own hub connection, which says whose line it is.
 
     .. versionadded:: 6.0.0
     """
@@ -341,7 +341,7 @@ class LifecycleEvent(AMPObject):
 
     - `LifecycleKind.state_changed`: `state`, and on some a `message`, eg. ``"Waiting for the shard agent to report in"``.
     - `LifecycleKind.update_progress`: `task_id`, `stage_index` (from 1), `total_stages`, `progress_percent` and `message`.
-    - `LifecycleKind.information`: the stage's name, with `task_id`, `stage_index` and `total_stages`; an
+    - `LifecycleKind.information`: the stage's name, with `task_id`, `stage_index` and `total_stages`. An
       `update_progress` with the same text follows it.
     - `LifecycleKind.update_complete`: `success` and `message`, just before the update's last `state_changed`.
     - `LifecycleKind.error`: `message`, `message_code` and `message_params`, eg. ``"agent.msg.executableNotFound"``,
@@ -383,8 +383,8 @@ class LifecycleEvent(AMPObject):
 class NetworkStatus(AMPObject):
     """The spire hub's `NetworkStatus` event: a publication, tunnel or gateway changed its status.
 
-    AMP sends `(kind, json)`, the status as a JSON string with PascalCase keys; the library parses it, so its keys
-    become attributes like any other, eg. `PublicationId` is `publication_id`. Each `kind` fills its own fields and
+    AMP sends `(kind, json)`, the status as a JSON string with PascalCase keys. The library parses the string, so its
+    keys become attributes like any other, eg. `PublicationId` is `publication_id`. Each `kind` fills its own fields and
     the rest are unset. A delete sends nothing for the publication or gateway itself.
 
     .. versionadded:: 6.0.0
@@ -453,7 +453,7 @@ class Preferences(AMPSettings):
       theme, then ``"proteus"``.
     - AMP doesn't check the name."""
     locale: Optional[str] = UNSET
-    """The web panel's language code: ``"en"``, ``"de"``, ``"fr"`` or ``"nl"``.
+    """The web panel's language code, one of ``"en"``, ``"de"``, ``"fr"`` or ``"nl"``.
     - `None` uses the language saved in the browser, then the browser's own language, then English.
     - Once set, AMP can't set it back to `None`, and ``""`` shows the web panel in English."""
     favourite_app_slugs: list[str] = UNSET
@@ -606,14 +606,15 @@ class RunningTask(AMPObject):
     cancellation_requested_at: Optional[str]
     updated_at: str
     is_terminal: bool
-    "If the task has finished; only a finished task can be dismissed."
+    """If the task has finished.
+    - Only a finished task can be dismissed."""
 
 
 class ScheduleExecution(AMPObject):
     """One run of a schedule: the shard hub's `ScheduleRun` event, and each of ``GET .../schedules/{id}/history``.
 
-    A run pushes ``"Running"``, then ``"Succeeded"`` with its `step_outcomes`; a disabled schedule's run pushes one
-    ``"Skipped"``.
+    A run pushes ``"Running"``, then ``"Succeeded"`` with its `step_outcomes`. A disabled schedule's run only
+    pushes ``"Skipped"``.
 
     .. versionadded:: 6.0.0
     """
@@ -633,14 +634,17 @@ class ScheduleExecution(AMPObject):
     "`None` while it runs."
     status: str
     """``"Queued"``, ``"Running"``, ``"Succeeded"``, ``"CompletedWithErrors"``, ``"Failed"``, ``"TimedOut"`` or
-    ``"Skipped"`` (a disabled schedule that was run)."""
+    ``"Skipped"`` (a disabled schedule that was run).
+    - A new interval schedule's history gets a ``"Skipped"`` run right after its first run, for a firing that had
+      already run."""
     attempt_number: int
     worker_node: Optional[str]
     "The spire that ran it."
-    # TODO: Check a failed run's `error` against a live capture; typed from AMP 3.0.2's OpenAPI `JobExecution` alone (#3-65).
-    # The one run read succeeded, with `error` `None`.
     error: Optional[CodedErrorResponse]
-    "Why the run failed, as its first error that no step handled; `None` for a run without such an error."
+    """The run's first error that no step handled, eg. ``"schedule.journal.notRunning"``.
+    - Set for a ``"Failed"`` run and a ``"CompletedWithErrors"`` run.
+    - A ``"Skipped"`` run carries why AMP skipped the run, eg. ``"schedule.journal.alreadyFired"``.
+    - `None` for a run without such an error."""
     step_outcomes: list[ScheduleStepOutcome]
     duration: Optional[str]
     "`None` while it runs."
@@ -845,7 +849,10 @@ class ShardInfraSaveResult(ShardInfraSettings):
     """
 
     # TODO: Check against a live capture; typed from AMP's OpenAPI `ShardInfraSaveResult` alone (#3-56.1z).
-    # Every capture has it `None`; it needs a game that refuses to lower its `$MaxUsers`.
+    # Every capture has it `None`. It needs a game that refuses to lower its `$MaxUsers`.
+    # Tried on AMP 3.0.2: a `maxUsersCap` of 2 on `teeworlds`, `solace-crafting` and `minecraft-java` lowered `$MaxUsers`
+    # each time, with it `None`. AMP's text says it's for a template that doesn't let AMP change the setting, and none
+    # of the three has `$MaxUsers` read-only.
     clamp_refused: Optional[CodedErrorResponse] = UNSET
     """Why the game's `$MaxUsers` wasn't lowered to a new `max_users_cap`, eg. ``"shards.error.maxUsersClampRefused"``.
     - `None` when `$MaxUsers` was lowered, or didn't need to be.
@@ -874,10 +881,11 @@ class ShardMetrics(AMPObject):
     "-1 when the game doesn't say."
     max_users: int
     "0 when it's unknown or unlimited."
-    # TODO: Check against a live capture; typed from AMP's OpenAPI `ShardMetricsSample` alone (#3-56.1z).
-    # Every capture has it empty; it needs a template with a `Console.MetricsRegex`.
     custom: dict[str, float]
-    """The game's own numbers read from its console, by name, eg. ``"TPS"``."""
+    """The game's own numbers read from its console by the template's regex, by the regex group's name,
+    eg. ``{"Lag": 21027}`` from a ``"minecraft-java"`` shard's "Can't keep up!" line.
+    - Empty until the console prints a line the regex matches.
+    - Each later sample repeats the last value read."""
     listening_ports: list[int]
     "The shard's ports that are listening now."
 
@@ -904,13 +912,15 @@ class ShardMigration(AMPObject):
     target_spire_id: str
     "All zeros on a move between datastores of one spire."
     source_path: str
-    "The shard's old folder on a move between datastores of one spire; empty on a move between spires."
+    """The shard's old folder on a move between datastores of one spire.
+    - Empty on a move between spires."""
     target_path: str
     """The shard's folder on the target, eg. ``"/opt/cubecoders/amp3/data/Datastores/Default/my-shard-ef6e621c"``."""
     status: Union[MigrationStatus, int]
     "A number the library doesn't know stays a plain int."
     files_total: int
-    "0 while copying and the real count once done; a shard with no files reads 0 throughout."
+    """0 while copying and the real count once done.
+    - A shard with no files reads 0 throughout."""
     files_done: int
     bytes_total: int
     "0 while copying and the real count once done."
@@ -926,9 +936,11 @@ class ShardMigration(AMPObject):
     its `stop_if_running`. AMP clears it to `False` once it has started the shard, so a finished move that did reads
     `False`."""
     is_active: bool
-    "If the move is still running; `True` only while copying."
+    """If the move is still running.
+    - `True` only while copying."""
     blocks_launch: bool
-    "If the shard can't be started meanwhile; `True` only while copying."
+    """If the shard can't be started meanwhile.
+    - `True` only while copying."""
 
 
 # TODO: Check against the hub captures and `ShardModule.get_shard_users` once a player joins (#3-47.2.1).
@@ -941,13 +953,14 @@ class ShardPlayer(AMPObject):
     """
 
     id: str
-    "The player's ID in the game, eg. a Minecraft UUID; `id_kind` says which."
+    """The player's ID in the game, eg. a Minecraft UUID.
+    - `id_kind` says which kind of ID it is."""
     name: str
     session_id: str
     "Empty on `minecraft-java`."
     endpoint: Optional[str]
     """The address and port the player connected from, as the shard sees it, `None` when it's not known. Under rootless
-    Podman that is the container network's address, eg. ``"10.0.2.100:58590"``, not the player's own."""
+    Podman that is the container network's address, eg. ``"10.0.2.100:58590"``, instead of the player's address."""
     joined_at: str
     "When the player joined, an ISO 8601 time."
     id_kind: str
@@ -993,11 +1006,15 @@ class ShardStatus(AMPObject):
     "`None` while stopped."
     last_heartbeat: str
     active_task_id: Optional[str]
-    # TODO: Check against a live capture; typed from AMP's OpenAPI `ShardState` alone (#3-56.1o, #3-56.1z).
-    # Every capture has it `None`, even while running.
+    # TODO: Reword once AMP reports the process ID and version while running (U40).
+    # As of AMP 3.0.2 both are still `None` while a shard runs, in a container or natively.
+    # AMP's docs say `processId` is `None` only while the shard is stopped.
     process_id: Optional[int]
-    "The game's process ID, `None` while stopped."
+    """The game's process ID.
+    - AMP sends `None` even while the shard runs, in a container or natively."""
     running_version: Optional[str]
+    """The game's version as it runs.
+    - AMP sends `None` even while the shard runs, in a container or natively."""
     agent_version: Optional[str]
     last_error_message: Optional[str]
     last_error_code: Optional[str]
@@ -1047,7 +1064,9 @@ class ShardStatus(AMPObject):
 
 
 class Snapshot(AMPObject):
-    """One snapshot (a backup), from `ShardSnapshots.nodes`; taking or restoring one answers with it too.
+    """One snapshot (a backup), from `ShardSnapshots.nodes`.
+
+    Taking or restoring a snapshot answers with a `Snapshot` too.
 
     .. versionadded:: 6.0.0
     """
@@ -1065,10 +1084,10 @@ class Snapshot(AMPObject):
     """AMP fills an empty one, eg. ``"Partial backup of app configuration."``."""
     sticky: bool
     "Doesn't stop a delete."
-    # TODO: Check a failed snapshot's `failure` against a live capture; typed from AMP 3.0.2's OpenAPI `ShardSnapshot` alone (#3-65).
-    # Every snapshot captured succeeded, with `failure` `None`.
     failure: Optional[CodedErrorResponse]
-    "Why the snapshot failed, when its `status` is `SnapshotState.failed`; `None` for a snapshot that didn't fail."
+    """Why the snapshot failed, when its `status` is `SnapshotState.failed`, eg. ``"tasks.snapshot.failed"``.
+    - Its `params` carry a `correlationId`, the reference AMP's message gives.
+    - `None` for a snapshot that didn't fail."""
     skipped_files: list[str]
     skipped_count: int
     archive_missing: bool
@@ -1097,21 +1116,23 @@ class SpirePresence(AMPObject):
     spire: SpireResponse
     online: bool
     last_seen: Optional[str]
-    "The spire's last contact, when it went offline; `None` if it never made one."
+    """The spire's last contact, when it went offline.
+    - `None` if the spire never made contact."""
     version: Optional[str]
     "The AMP version the spire last reported, `None` if it never has."
     behind: bool
     "If the spire runs an older AMP than the panel."
     installation_version: str
     last_seen_age_seconds: Optional[float]
-    "How many whole seconds ago the spire was last seen, by the panel's clock; `None` if it never was."
+    """How many whole seconds ago the spire was last seen, by the panel's clock.
+    - `None` if the spire was never seen."""
 
 
 class SpireStatus(AMPObject):
     """A spire's live load: the spire hub's `SpireState` event, and ``GET /api/spires/{id}/state``.
 
-    The hub sends one every 3 seconds for each joined spire. An unknown spire ID answers the REST call with 200,
-    `online` `False`, zeros and no `platform`, not 404.
+    The hub sends one every 3 seconds for each joined spire. An unknown spire ID gets a 200 from the REST call,
+    without an error. The reply reads `online` `False`, with zeros and no `platform`.
 
     .. versionadded:: 6.0.0
     """
@@ -1130,7 +1151,8 @@ class SpireStatus(AMPObject):
     platform: Optional[SpirePlatform]
     report_age_seconds: Optional[float]
     """How many seconds ago the panel that answered received the spire's full report, which these figures come from,
-    by that panel's clock; `None` before the panel has received a report."""
+    by that panel's clock.
+    - `None` before the panel has received a report."""
     report_stale: bool
     """If the spire's latest full report is older than the panel allows or not.
     - With it `True`, the figures and `platform` may be out of date."""

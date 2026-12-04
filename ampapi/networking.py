@@ -46,8 +46,7 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class NetworkModule(Base):
-    """The calls for the panel's networking: the host firewall, gateways, public port forwards and the tunnels between
-    spires.
+    """The calls for the host firewall, gateways, public port forwards and the tunnels between spires.
 
     The port claims of one spire are :meth:`SpireModule.get_spire_port_claims`.
 
@@ -102,7 +101,7 @@ class NetworkModule(Base):
             **400** - If the front spire doesn't exist or has no public host `networking.error.frontNotRoutable`.\n
             **400** - If the shard already runs on the front spire `networking.error.gatewaySameSpire`.\n
             **409** - If the shard already has a gateway. A shard has one gateway at most.\n
-            :meth:`preflight_gateway` catches none of these.
+            :meth:`preflight_gateway` doesn't check for any of these errors.
 
         """
         data: GatewayRequest = {"shardId": shard_id, "frontSpireId": front_spire_id}
@@ -138,8 +137,10 @@ class NetworkModule(Base):
         Parameters
         ----------
         front_spire_id : :class:`str`
-            The front spire's ID. The shard's own spire works as it is; another spire needs a public host, either its
-            ``"spire.publicHost"`` setting (see :meth:`SpireModule.set_spire_settings`) or `front_public_host`.
+            The front spire's ID.
+            - The shard's own spire works as it is.
+            - Another spire needs a public host, either its ``"spire.publicHost"`` setting
+              (see :meth:`SpireModule.set_spire_settings`) or `front_public_host`.
         public_port : :class:`int`
             The port players connect to, 1 to 65535. A front spire forwards each port once, and ``"Both"`` counts as
             TCP and UDP.
@@ -233,7 +234,8 @@ class NetworkModule(Base):
 
         Endpoint: ``GET /api/networking/firewall``
 
-        It is the panel's own spire's firewall, as AMP's system agent last applied it; another spire's can't be read.
+        It is the panel's own spire's firewall, as AMP's system agent last applied it. Another spire's firewall can't be
+        read.
 
         Returns
         -------
@@ -428,10 +430,11 @@ class NetworkModule(Base):
             **404** - If there's no publication with that ID.
 
         """
-        data: PublicationUpdateRequest = {"enabled": enabled, "publicPort": public_port}
         # We only send what changes, as the web panel does.
-        return await self._request(
-            method="PUT",
-            path=f"/api/networking/publications/{publication_id}",
-            data=self._without_none(mapping=data),
-        )
+        data: PublicationUpdateRequest = {}
+        if enabled is not None:
+            data["enabled"] = enabled
+        if public_port is not None:
+            data["publicPort"] = public_port
+
+        return await self._request(method="PUT", path=f"/api/networking/publications/{publication_id}", data=data)

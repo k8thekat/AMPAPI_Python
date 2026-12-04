@@ -23,8 +23,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NotRequired, Optional, TypedDict, Union
 
-# Only the `*Changes` keyword argument types use these. Imported normally, so `typing.get_type_hints` still resolves them.
-
 # Typed, as pyright stops inferring a tuple's items past 256 of them
 __all__: tuple[str, ...] = (
     "AnalyticsAddressGroup",
@@ -562,7 +560,7 @@ class AnalyticsSessionsResponse(TypedDict):
     current: AnalyticsTotals
     previous: AnalyticsTotals
     change: dict[str, Optional[float]]
-    "The `AnalyticsTotals` keys, each the percentage change; `None` where the previous window had nothing to compare."
+    "The `AnalyticsTotals` keys, each the percentage change, `None` where the previous window had nothing to compare."
     activity: list[AnalyticsPeriod]
     "One a day."
     countries: list[AnalyticsCountryUsage]
@@ -612,7 +610,7 @@ class AnalyticsSteamProfile(TypedDict):
     avatarHash: Optional[str]
     "What `AnalyticsModule.get_analytics_avatar` takes, `None` for Steam's default avatar."
     visibility: str
-    """Who may see the profile's details: ``"Unknown"``, ``"Private"``, ``"FriendsOnly"`` or ``"Public"``."""
+    """Who may see the profile's details, one of ``"Unknown"``, ``"Private"``, ``"FriendsOnly"`` or ``"Public"``."""
     createdAt: Optional[str]
     "When the Steam account was made, `None` unless the profile is public."
     countryCode: Optional[str]
@@ -912,7 +910,8 @@ class BusFirewallOutcome(TypedDict):
     generation: Optional[int]
     """The firewall state that opens the port, `None` unless `outcome` is ``"Open"``."""
     agentRunning: bool
-    "If AMP's system agent, which opens the port, was running; without it the port has to be opened by hand."
+    """If AMP's system agent, which opens the port, was running.
+    - Without the agent, the port has to be opened by hand."""
 
 
 class BusJoinInfo(TypedDict):
@@ -924,21 +923,22 @@ class BusJoinInfo(TypedDict):
     hostCandidates: list[str]
     caCert: str
     joinBlob: str
-    "Empty, even with the bus open; the join file comes from `EnrollmentModule.create_spire_enrollment`."
+    "Empty, even with the bus open. The join file comes from `EnrollmentModule.create_spire_enrollment`."
 
 
 class CapabilitiesResponse(TypedDict):
     """``GET /api/auth/capabilities``, which needs no session."""
 
     passkeysAvailable: bool
-    "If passkeys work for this request; it depends on the address the request came in on."
+    """If passkeys work for this request.
+    - The answer depends on the address the request came in on."""
     passkeyStatus: str
     """eg. ``"NotConfigured"`` (no public address set), ``"OriginMismatch"`` (not asked at that address),
     ``"IpAddressHost"`` (the public address is an IP address) or ``"Eligible"``."""
     passkeyMessageKey: str
-    """A translation key for the status, eg. ``"passkeys.origin.notConfigured"``, not a message."""
+    """A translation key for the status's message, eg. ``"passkeys.origin.notConfigured"``."""
     rpId: Optional[str]
-    "The WebAuthn relying party ID, the public address's host name; `None` until one is set."
+    "The WebAuthn relying party ID, the public address's host name, `None` until a public address is set."
     expectedOrigin: Optional[str]
     passkeyPolicy: str
     """``"Optional"``, ``"Encouraged"`` or ``"Required"``."""
@@ -954,7 +954,7 @@ class CodedErrorResponse(TypedDict):
     code: str
     "A dotted translation key, eg. ``auth.error.reproofRejected``."
     params: Optional[dict[str, Any]]
-    """Values for the `code` translation, eg. ``{"scope": "shard"}``; often `None`."""
+    """Values for the `code` translation, eg. ``{"scope": "shard"}``. Often `None`."""
     message: str
     "The English text of `code`."
 
@@ -970,7 +970,10 @@ class CredentialRequest(TypedDict):
 
 
 class CredentialResponse(TypedDict):
-    """One stored secret shards can use, from ``GET /api/credentials``; AMP never sends the secret back."""
+    """One stored secret shards can use, from ``GET /api/credentials``.
+
+    AMP never sends the secret back.
+    """
 
     id: str
     title: str
@@ -983,7 +986,8 @@ class CredentialResponse(TypedDict):
     username: Optional[str]
     "`None` for anyone but the user who made it."
     shardCount: Optional[int]
-    "How many shards use it; `None` for anyone but the user who made it and a ``credentials.manage`` holder."
+    """How many shards use the credential.
+    - `None` for anyone but the user who made it and a ``credentials.manage`` holder."""
     createdAt: str
     updatedAt: str
 
@@ -1030,7 +1034,7 @@ class DatastoreUsage(TypedDict):
     # TODO: Check against a live capture; typed from AMP 3.0.2's OpenAPI `DatastoreUsage` alone (#3-65).
     # Every capture has it `None`: no system agent has refused a datastore on the test VMs.
     agentRefusal: Optional[str]
-    """Why the spire's system agent refuses the datastore, as a code; `None` while the agent doesn't refuse it."""
+    """Why the spire's system agent refuses the datastore, as a code, `None` while the agent doesn't refuse it."""
 
 
 class DeletedUserResponse(TypedDict):
@@ -1126,13 +1130,14 @@ class FileVerb(TypedDict):
     state: str
     """eg. ``"allow"`` or ``"deny"``."""
     explicit: bool
-    "If it's set on this path rather than inherited."
+    """If it's set on this path or not.
+    - `False` for a state inherited from the folders above."""
     source: Optional[str]
-    "The path that sets it, once `explicit`; `None` otherwise."
+    "The path that sets it, once `explicit`, `None` otherwise."
     inheritedState: str
     "What the verb falls back to once this path's own rule is cleared, from the folders above."
     inheritedSource: Optional[str]
-    """The folder whose rule gives `inheritedState`, eg. ``"my_folder"``; `None` when none does."""
+    """The folder whose rule gives `inheritedState`, eg. ``"my_folder"``, `None` when no folder's rule gives it."""
 
 
 class FirewallGatewayRoute(TypedDict):
@@ -1199,7 +1204,8 @@ class FirewallResponse(TypedDict):
     """
 
     running: bool
-    "If AMP's system agent runs here; `False` when none is installed, or its status is over five minutes old."
+    """If AMP's system agent runs here.
+    - `False` when no agent is installed, or the agent's status is over five minutes old."""
     status: Optional[FirewallStatus]
     "What the agent last applied, `None` when no agent has run here and AMP manages no firewall rules."
     # TODO: Check against a live capture; typed from AMP's OpenAPI `FirewallStatusDto` alone (#3-56.2ap).
@@ -1249,13 +1255,13 @@ class FirewallStatus(TypedDict):
     advisories: list[str]
     error: Optional[str]
     updatedAt: str
-    # TODO: Check against a live capture; typed from AMP 3.0.2's OpenAPI `NetworkStatus` alone (#3-65).
-    # AMP's docs give it no description, and every capture has it `False`.
     stopped: bool
+    """If AMP's system agent is stopped or not.
+    - `True` while the agent is stopped, which is also when `FirewallResponse.running` reads `False`."""
     agentVersion: str
-    # TODO: Check against a live capture; typed from AMP 3.0.1's OpenAPI `NetworkStatus` alone (#3-60).
-    # AMP's docs give it no description.
     launchContract: int
+    """The system agent's contract version, eg. 1.
+    - AMP holds back an update that needs a higher contract version, see `UpdateStatusResponse.systemAgentHold`."""
 
 
 class FirewallWireGuardInterface(TypedDict):
@@ -1343,8 +1349,9 @@ class GatewayPreflightResponse(TypedDict):
     # TODO: Drop the field doc once AMP's preflight checks what the create checks (U20b, U20c).
     # As of AMP 3.0.1 it still sends no conflicts for gateways the create refuses.
     conflicts: list[GatewayConflict]
-    """The shard's ports a publication on the front spire already holds; a shard's own port there isn't one. Empty even
-    for a gateway `NetworkModule.create_gateway` refuses, see `NetworkModule.preflight_gateway`."""
+    """The shard's ports a publication on the front spire already holds. The shard's own ports there aren't
+    conflicts. Empty even for a gateway `NetworkModule.create_gateway` refuses, see
+    `NetworkModule.preflight_gateway`."""
 
 
 class GatewayRequest(TypedDict):
@@ -1355,8 +1362,9 @@ class GatewayRequest(TypedDict):
 
 
 class GatewayResponse(TypedDict):
-    """One gateway from ``GET /api/networking/gateways``; making one answers with it too (201).
+    """One gateway from ``GET /api/networking/gateways``.
 
+    Making a gateway answers with a `GatewayResponse` too (201).
     A gateway is a shard's route over a WireGuard tunnel between its spire and a front spire.
     """
 
@@ -1367,15 +1375,15 @@ class GatewayResponse(TypedDict):
     frontSpireName: str
     enabled: bool
     egressAllowList: list[str]
-    """The private IPv4 networks the shard may reach through the front spire, eg. ``["192.168.4.0/24"]``; see
+    """The private IPv4 networks the shard may reach through the front spire, eg. ``["192.168.4.0/24"]``. See
     `NetworkModule.set_gateway_egress`. Empty for the internet only."""
     createdAt: str
     status: Optional[GatewayStatus]
-    "`None` when it's new; the list fills it in once AMP has set the route up."
+    "`None` when the gateway is new. The list fills in the status once AMP has set the route up."
     # TODO: Reword the field doc once a running shard routes without a restart (U26e).
     # As of AMP 3.0.2 a shard that was running still routes only after it restarts.
     runningWithoutRoute: bool
-    "If the shard was running before the route existed; it routes only once it restarts."
+    "If the shard was running before the route existed, so it routes only once it restarts."
 
 
 class GatewayStatus(TypedDict):
@@ -1384,10 +1392,10 @@ class GatewayStatus(TypedDict):
     bindingId: str
     "The gateway's `id`."
     state: str
-    """As AMP sends it, a `GatewayState` value, eg. ``"Active"``; `GatewayState(state)` gives the member."""
+    """As AMP sends it, a `GatewayState` value, eg. ``"Active"``. `GatewayState(state)` gives the member."""
     address: Optional[str]
-    """The shard's address on the tunnel, eg. ``"10.83.0.10"``, `None` until AMP gives it one; every capture had it
-    from the first status."""
+    """The shard's address on the tunnel, eg. ``"10.83.0.10"``, `None` until AMP gives the shard an address.
+    - AMP sends the address from the first status."""
     error: Optional[str]
     """Why it's at `GatewayState.fault`, eg. ``"The tunnel this server routes over is not up."``."""
     updatedAt: str
@@ -1418,7 +1426,7 @@ class HTTPSCheck(TypedDict):
     """One check from `HTTPSCheckResponse.checks`."""
 
     key: str
-    "Which check it is; its values weren't recorded yet."
+    "Which check it is. AMP's values for it aren't documented."
     state: int
     "eg. 2 for a pass and 3 for a fail."
     code: Optional[str]
@@ -1557,7 +1565,8 @@ class InviteTokenResponse(TypedDict):
 
     invite: InviteResponse
     token: str
-    "The invite code to hand to the new user; a rearm makes the old one stop working."
+    """The invite code to hand to the new user.
+    - A rearm makes the old code stop working."""
 
 
 class LicenceAgreementResponse(TypedDict):
@@ -1586,9 +1595,11 @@ class LicenceQueryResponse(TypedDict):
     expires: Optional[str]
     "`None` for a lifetime licence."
     usage: int
-    "How many installations already use the key; one key covers several."
+    """How many installations already use the key.
+    - A key can cover several installations."""
     alreadyActive: bool
-    "If the key's edition is active here already; activating it again refreshes it."
+    """If the key's edition is active here already.
+    - Activating the key again refreshes the edition."""
     eligible: bool
     termsRequired: bool
     "If activating the key needs a terms acceptance."
@@ -1696,7 +1707,8 @@ class MessageBusService(TypedDict):
     binaryVersion: Optional[str]
     configHash: Optional[str]
     configCurrent: bool
-    "If the bus runs the config file as it is now; `False` while a restart AMP asked for is pending."
+    """If the bus runs the config file as it is now.
+    - `False` while a restart AMP asked for is pending."""
     fileStoreBytes: Optional[int]
     lastExitReason: Optional[str]
     "Why the last bus process is gone, or what the service waits for."
@@ -1709,8 +1721,8 @@ class MessageBusService(TypedDict):
 class MessageBusStatsResponse(TypedDict):
     """``GET /api/support/message-bus-stats``, the NATS message bus's figures.
 
-    With no connection to the bus, AMP answers with a shell rather than an error: `state` isn't ``"Open"``, and the
-    server's details, figures and `service` are `None`.
+    With no connection to the bus, AMP answers with a shell, without an error. In the shell, `state` isn't ``"Open"``,
+    and the server's details, figures and `service` are `None`.
     """
 
     state: str
@@ -1733,7 +1745,10 @@ class MessageBusStatsResponse(TypedDict):
 
 
 class MessageErrorResponse(TypedDict):
-    """The body of a refused ``POST /api/auth/login`` (401); the same text for a wrong password or an unknown user."""
+    """The body of the 401 for a refused ``POST /api/auth/login``.
+
+    The text is the same for a wrong password or an unknown user.
+    """
 
     message: str
 
@@ -1809,8 +1824,9 @@ class PasskeyRegisterRequest(TypedDict):
 
 
 class PasskeyRequiredResponse(TypedDict):
-    """A ``POST /api/auth/login`` answer for an account that needs a second factor; it carries no token.
+    """A ``POST /api/auth/login`` answer for an account that needs a second factor.
 
+    The answer carries no token.
     AMP sends it when the passkey policy is ``"Required"`` and the account has a passkey. A recovery code to
     ``POST /api/auth/login/second-factor`` finishes the login.
     """
@@ -1832,7 +1848,10 @@ class PasskeyResponse(TypedDict):
 
 
 class PasswordChangeRequiredResponse(TypedDict):
-    """A ``POST /api/auth/login`` answer for an account that has to change its password first; it carries no token."""
+    """A ``POST /api/auth/login`` answer for an account that has to change its password first.
+
+    The answer carries no token.
+    """
 
     passwordChangeRequired: Literal[True]
     reason: str
@@ -1873,7 +1892,7 @@ class PermissionsResponse(TypedDict):
     """``GET /api/me/permissions``, the session user's grants plus the whole permission catalog."""
 
     grants: list[str]
-    "``>`` is every permission (the admin); a user with no roles has no grants."
+    "``>`` is every permission (the admin). A user with no roles has no grants."
     catalog: list[PermissionNode]
     roleIds: list[str]
 
@@ -1882,15 +1901,16 @@ class PlatformWarningResponse(TypedDict):
     """One of the panel's warnings, from ``GET /api/monitoring/platform-warnings``."""
 
     id: str
-    """The warning's code and its params joined, eg. ``"platform.warning.ipv6BlackHoled|vm5"``; what
-    `PlatformModule.acknowledge_platform_warning` takes."""
+    """The warning's code and its params joined, eg. ``"platform.warning.ipv6BlackHoled|vm5"``.
+    - `PlatformModule.acknowledge_platform_warning` takes this ID."""
     code: str
     """A dotted key, eg. ``"platform.warning.ipv6BlackHoled"``."""
     params: dict[str, str]
     """Values for `code`'s text, eg. ``{"machine": "vm5"}``."""
     message: str
     dismissable: bool
-    "If it can be acknowledged or not; one that needs action can't."
+    """If the warning can be acknowledged or not.
+    - A warning that needs action can't be acknowledged."""
 
 
 class PortClaimResponse(TypedDict):
@@ -1914,10 +1934,12 @@ class PreviewStatus(TypedDict):
 
     expiresAt: str
     daysRemaining: Optional[int]
-    "Counted from the time the licence service vouched for, not the machine's clock; `None` until it first answers."
+    """The days left, counted from the time the licence service vouched for, so a wrong machine clock doesn't change
+    the count.
+    - `None` until the licence service first answers."""
     reason: Optional[str]
-    """Why the build is blocked, ``"expired"``, ``"clockWrong"``, ``"unreachable"`` or ``"unstamped"``; `None` while it
-    runs normally."""
+    """Why the build is blocked, one of ``"expired"``, ``"clockWrong"``, ``"unreachable"`` or ``"unstamped"``.
+    - `None` while the build runs normally."""
     update: Optional[PreviewUpdate]
     "Often `None`."
 
@@ -1948,7 +1970,7 @@ class Principal(TypedDict):
 
 
 class ProblemDetailsResponse(TypedDict):
-    """ASP.NET's validation error body (RFC 9110), eg. a ``POST /api/auth/login`` with no username (400)."""
+    """ASP.NET's validation error body (RFC 9110), eg. the 400 for a ``POST /api/auth/login`` with no username."""
 
     type: str
     title: str
@@ -2002,11 +2024,15 @@ class PublicationRequest(TypedDict):
 
 
 class PublicationResponse(TypedDict):
-    """One public port forward from ``GET /api/networking/publications``; making or changing one answers with it too."""
+    """One public port forward from ``GET /api/networking/publications``.
+
+    Making or changing a publication answers with a `PublicationResponse` too.
+    """
 
     id: str
     frontSpireId: str
-    "The spire players connect to; it can be the shard's own spire."
+    """The spire players connect to.
+    - The shard's own spire works too."""
     publicPort: int
     protocol: str
     """eg. ``"UDP"`` or ``"Both"`` (TCP and UDP), taken from the shard's port."""
@@ -2018,8 +2044,8 @@ class PublicationResponse(TypedDict):
     # TODO: Drop the last sentence once AMP answers a change with the new status (U26c).
     # As of AMP 3.0.1 a publication turned off is still answered with its old `Active` status.
     status: Optional[PublicationStatus]
-    """`None` when it's new; the list fills it in once AMP has checked the forward. A change's reply can carry the
-    old one."""
+    """`None` when the publication is new. The list fills in the status once AMP has checked the forward. A change's
+    reply can carry the old status."""
 
 
 class PublicationStatus(TypedDict):
@@ -2027,17 +2053,18 @@ class PublicationStatus(TypedDict):
 
     publicationId: str
     state: str
-    """As AMP sends it, a `PublicationState` value, eg. ``"Active"``; `PublicationState(state)` gives the member."""
+    """As AMP sends it, a `PublicationState` value, eg. ``"Active"``. `PublicationState(state)` gives the member."""
     targetSpireId: str
     "The shard's spire; all zeros while the forward is disabled."
     resolvedPort: int
-    "The shard's port now, which can differ from the one it had when the forward was made, eg. after a move; 0 while disabled."
+    """The shard's port now, which can differ from its port when the forward was made, eg. after a move.
+    - 0 while the forward is disabled."""
     bytesIn: int
     bytesOut: int
     activeFlows: int
     tunnelPhase: Optional[str]
-    """The tunnel's `TunnelStatus.phase` through another spire, eg. ``"Provisioning"`` or ``"AgentRejected"``; `None` once
-    active."""
+    """The tunnel's `TunnelStatus.phase` through another spire, eg. ``"Provisioning"`` or ``"AgentRejected"``.
+    - `None` once the tunnel is active."""
     faultSpireId: Optional[str]
     "The spire at fault, with `error` saying why."
     error: Optional[str]
@@ -2046,25 +2073,27 @@ class PublicationStatus(TypedDict):
 
 
 class PublicationUpdateRequest(TypedDict):
-    """The body of ``PUT /api/networking/publications/{id}``; a `None` field is left out."""
+    """The body of ``PUT /api/networking/publications/{id}``. A key left out keeps the publication's value."""
 
-    enabled: Optional[bool]
-    publicPort: Optional[int]
+    enabled: NotRequired[bool]
+    publicPort: NotRequired[int]
 
 
 class ReasonErrorResponse(TypedDict):
-    """The body of a refused ``POST /api/auth/login/second-factor`` (401), eg. a wrong or already used recovery code."""
+    """The 401 body of a refused ``POST /api/auth/login/second-factor``, eg. a wrong or already used recovery code."""
 
     message: str
     reason: str
-    """A dotted translation key, eg. ``"auth.login.recoveryCodeRejected"``; other errors send it as `code`."""
+    """A dotted translation key, eg. ``"auth.login.recoveryCodeRejected"``. Other errors send the key as `code`."""
 
 
 class RecoveryCodesResponse(TypedDict):
     """``POST /api/profile/recovery-codes``, a new set of codes. It replaces any earlier set."""
 
     codes: list[str]
-    "10 codes of 14 characters; each works once, and AMP never shows them again."
+    """10 codes of 14 characters.
+    - Each code works once.
+    - AMP never shows the codes again."""
 
 
 class RecoveryCodesStatusResponse(TypedDict):
@@ -2100,9 +2129,9 @@ class RoleResponse(TypedDict):
     description: Optional[str]
     "`None` for a role made with no description."
     permissions: list[str]
-    """Permission strings, eg. ``"users.read"`` or ``"spire.*.shard.*.view"``; a leading ``-`` denies.
+    """Permission strings, eg. ``"users.read"`` or ``"spire.*.shard.*.view"``.
 
-    AMP stores them as given, without checking they exist.
+    A leading ``-`` denies the permission. AMP stores them as given, without checking they exist.
     """
     ownerUserId: Optional[str]
     "The ID of the user who made the role, `None` when AMP didn't record the role's creator."
@@ -2110,11 +2139,11 @@ class RoleResponse(TypedDict):
 
 
 class RoleUpdateRequest(TypedDict):
-    """The body of ``PUT /api/roles/{id}``. A `None` field is left out, so AMP keeps the role's value."""
+    """The body of ``PUT /api/roles/{id}``. A key left out keeps the role's value."""
 
-    name: Optional[str]
-    description: Optional[str]
-    permissions: Optional[list[str]]
+    name: NotRequired[str]
+    description: NotRequired[str]
+    permissions: NotRequired[list[str]]
 
 
 class ScheduleCatalogResponse(TypedDict):
@@ -2159,7 +2188,7 @@ class ScheduleCondition(TypedDict):
     operator: str
     """``"Equals"``, ``"NotEquals"``, ``"Contains"``, ``"NotContains"``, ``"StartsWith"``, ``"EndsWith"``,
     ``"MatchesRegex"``, ``"GreaterThan"``, ``"GreaterOrEqual"``, ``"LessThan"``, ``"LessOrEqual"``, ``"IsEmpty"`` or
-    ``"IsNotEmpty"``. The text tests ignore case; a number test on a value that isn't a number doesn't match."""
+    ``"IsNotEmpty"``. The text tests ignore case. A number test on a value that isn't a number doesn't match."""
     comparand: str
     """The right side, unused by ``"IsEmpty"`` and ``"IsNotEmpty"``."""
 
@@ -2196,18 +2225,22 @@ class ScheduleEmit(TypedDict):
     description: str
 
 
-# TODO: Check against a live capture; typed from AMP's OpenAPI `StepRefusal` alone (#3-56.1z).
-# A refused step needs one AMP won't run, eg. a webhook to a destination its owner may not call.
 class ScheduleRefusal(TypedDict):
     """A step AMP refused and skipped on a schedule's latest run, from `ScheduleStatus.refusal`.
 
-    The rest of the run carries on, and the refusal is audited once.
+    - eg. a webhook to a private network address, when the schedule's owner lacks ``webhooks.internal``.
+    - The refused step's outcome in `ScheduleExecution.step_outcomes` reads ``"Skipped"``, and its `detail` holds
+      the notice.
+    - The rest of the run carries on, and the run still reads ``"Succeeded"``.
+    - The refusal is audited once.
     """
 
     notice: CodedErrorResponse
-    "Why AMP refused it."
+    """Why AMP refused the step, eg. ``"schedule.notice.webhookPrivate"`` with the `host`, `address` and `addresses` in
+    its `params`."""
     stepId: str
-    "The refused step's `id`."
+    """The refused step's `id`.
+    - When AMP refuses several steps in a run, it names the first."""
 
 
 class ScheduleRetryPolicy(TypedDict):
@@ -2236,25 +2269,30 @@ class ScheduleStatus(TypedDict):
     lastRunStatus: str
     """``"Queued"``, ``"Running"``, ``"Succeeded"``, ``"CompletedWithErrors"``, ``"Failed"``, ``"TimedOut"`` or
     ``"Skipped"``."""
-    # TODO: Check against a live capture; typed from AMP 3.0.2's OpenAPI `ScheduleStatus` alone (#3-65).
-    # Every capture has it `None`, as each run captured succeeded.
     lastError: Optional[CodedErrorResponse]
-    "Why the last run failed, `None` when it didn't."
+    """The last run's first error that no step handled, eg. ``"schedule.journal.notRunning"``.
+    - Set for a ``"Failed"`` run and a ``"CompletedWithErrors"`` run.
+    - `None` for a run that succeeded."""
     lastExecutionId: str
     consecutiveFailures: int
-    # TODO: Check these two against a live capture; typed from AMP's OpenAPI `ScheduleStatus` alone (#3-56.1z).
-    # Every capture has them `None`: AMP hasn't turned a schedule off or refused a step on the test VMs.
+    """How many runs in a row read ``"Failed"``.
+    - A ``"CompletedWithErrors"`` run isn't counted."""
     turnedOff: Optional[CodedErrorResponse]
-    """Why AMP turned the schedule off, `None` while AMP hasn't.
+    """Why AMP turned the schedule off, eg. ``"schedule.notice.ownerSuspended"``, `None` while AMP hasn't.
+    - The suspended owner's name is `user` in the notice's `params`.
+    - AMP turns the schedule off at its first timed run after the owner is suspended. That run reads ``"Failed"`` with
+      the same notice as `lastError`, and the schedule's `ScheduleDefinition.enabled` reads `False`.
     - The schedule stays off until someone who can manage the shard's schedules turns the schedule back on."""
     refusal: Optional[ScheduleRefusal]
     "A step AMP refused and skipped on the latest run, `None` when it refused none."
     refusalAudited: bool
-    "If the refusal has been audited since the schedule was last changed; a refusal on every run is audited once."
+    """If the refusal has been audited since the schedule was last changed.
+    - A refusal on every run is audited once."""
 
 
-# One schedule step, for `ShardScheduleRequest.steps`; the functional form, as two of its keys are `await` and `else`.
-# Each `type` uses its own keys, and AMP gives every step an `id` when it is left out, eg.
+# One schedule step, for `ShardScheduleRequest.steps`.
+# We use the functional form, as two of its keys are `await` and `else`.
+# AMP gives every step an `id` when it is left out. Each `type` uses its own keys, eg.
 #    {"type": "task", "taskType": "app.consoleSend", "parameters": {"command": "say hi"}, "await": True}
 #    {"type": "if", "conditions": [{"value": "{@State}", "operator": "Equals", "comparand": "Ready"}],
 #     "match": "All", "then": [<steps>], "else": [{"type": "stop"}]}
@@ -2266,6 +2304,8 @@ ScheduleStep = TypedDict(
         "id": str,
         # A "task" step's keys.
         "taskType": str,
+        # Each value is sent as a string, a number included, eg. {"seconds": "1"}.
+        # AMP refuses {"seconds": 1} with a 400, saying the value "could not be converted to System.String".
         "parameters": dict[str, Any],
         "await": bool,
         "onSuccess": list["ScheduleStep"],
@@ -2277,8 +2317,7 @@ ScheduleStep = TypedDict(
         "match": str,
         "then": list["ScheduleStep"],
         "else": list["ScheduleStep"],
-        # TODO: Check a "switch" step against a live capture; typed from AMP's OpenAPI `StepSwitchStep` alone (#3-56.1k).
-        # It runs the first case whose test matches `value`, else `default`.
+        # A "switch" step's keys. It runs the first case whose test matches `value`, else `default`.
         "value": str,
         "cases": list["ScheduleSwitchCase"],
         "default": list["ScheduleStep"],
@@ -2291,7 +2330,7 @@ class ScheduleStepOutcome(TypedDict):
     """How one step of a run went, from `ScheduleExecution.step_outcomes`."""
 
     stepId: str
-    "AMP's own ID for the step, not the one it was saved with."
+    "The step's `id`, as AMP gave it when the schedule was saved."
     lane: str
     """eg. ``"main"``, or ``"bg:<step id>"`` for the steps an un-awaited task runs after it."""
     status: str
@@ -2300,14 +2339,24 @@ class ScheduleStepOutcome(TypedDict):
     """What the step did, as a code, eg. ``"schedule.journal.killed"`` for a ``"power.kill"`` step.
     - A ``"task"`` step's outcome, or its error.
     - The branch or case an ``"if"`` or ``"switch"`` step took."""
-    startedAt: str
-    duration: str
+    startedAt: Optional[str]
+    """`None` for a step in a branch the run didn't take, eg. a step of a ``"switch"`` case that didn't match.
+    - That step's `status` reads ``"Skipped"``, with `detail` `None`.
+    - The ``"switch"`` step itself has its `startedAt`."""
+    duration: Optional[str]
+    """A time span.
+    - `None` for a step in a branch the run didn't take, and for the ``"switch"`` step itself."""
 
 
-# TODO: Check against a live capture; typed from AMP's OpenAPI `SwitchCase` alone (#3-56.1k).
-# No "switch" step has been saved on the test VMs.
 class ScheduleSwitchCase(TypedDict):
-    """One case of a ``"switch"`` step, from its `cases`; any `ScheduleCondition.operator` works, not only equality."""
+    """One case of a ``"switch"`` step, from its `cases`.
+
+    - A case can use any `ScheduleCondition.operator`, eg. ``"Contains"`` or ``"GreaterThan"``.
+    - A case has no `id`, unlike a step.
+    - The ``"switch"`` step's `ScheduleStepOutcome.detail` names the case that matched, as
+      ``"schedule.journal.caseMatched"``. The `detail`'s `params` hold `n`, the case's place in `cases` as a string
+      counted from 1, eg. ``{"n": "2"}``.
+    """
 
     operator: str
     "A `ScheduleCondition.operator`."
@@ -2322,19 +2371,22 @@ class ScheduleTaskParameter(TypedDict):
     name: str
     """eg. ``"command"`` for ``"app.consoleSend"``."""
     inputType: str
-    """eg. ``"template"`` (text that can use the trigger's values) or ``"number"``."""
+    """eg. ``"template"`` (text that can use the trigger's values) or ``"number"``.
+    - A step sends every value as a string, a ``"number"`` included, eg. ``{"seconds": "1"}``.
+    - AMP refuses ``{"seconds": 1}`` with a 400."""
     required: bool
     min: Optional[float]
-    """The smallest value AMP saves for a number, eg. 1 for ``"flow.wait"``'s ``"seconds"``; `None` for no lower
+    """The smallest value AMP saves for a number, eg. 1 for ``"flow.wait"``'s ``"seconds"``, `None` for no lower
     limit."""
     max: Optional[float]
-    """The largest value AMP saves for a number, eg. 600 for ``"flow.wait"``'s ``"seconds"``; `None` for no upper
+    """The largest value AMP saves for a number, eg. 600 for ``"flow.wait"``'s ``"seconds"``, `None` for no upper
     limit."""
 
 
 class ScheduleTrigger(TypedDict):
-    """When a schedule runs, from `ScheduleDefinition.trigger`; also what `ShardModule.create_shard_schedule` takes.
+    """When a schedule runs, from `ScheduleDefinition.trigger`.
 
+    `ShardModule.create_shard_schedule` takes the same shape.
     Each `type` uses its own keys: ``"interval"`` takes `interval`, ``"cron"`` takes `expression` and `timeZoneId`,
     and ``"event"`` takes `eventType`.
     """
@@ -2342,7 +2394,7 @@ class ScheduleTrigger(TypedDict):
     type: str
     """``"interval"``, ``"cron"`` or ``"event"``."""
     interval: NotRequired[str]
-    """A time span, eg. ``"01:00:00"``; runs line up with `anchor`."""
+    """A time span, eg. ``"01:00:00"``. Runs line up with `anchor`."""
     anchor: NotRequired[str]
     """AMP adds it to an interval, eg. ``"1970-01-01T00:00:00+00:00"``."""
     expression: NotRequired[str]
@@ -2374,9 +2426,9 @@ class SettingAction(TypedDict):
     """eg. ``"smtp.test"`` or ``"templates.sync"``."""
     category: str
     "The `SettingSpec.category` it sits under."
-    # TODO: Check against a live capture; typed from AMP 3.0.1's OpenAPI `SettingsActionInfo` alone (#3-60).
     subcategory: str
-    "The `SettingSpec.subcategory` the button sits at the end of, empty when the button follows the whole `category`."
+    """The `SettingSpec.subcategory` the button sits at the end of, eg. ``"steam"`` or ``"api-browser"``.
+    - Empty when the button follows the whole `category`."""
 
 
 class SettingActionResponse(TypedDict):
@@ -2411,12 +2463,15 @@ class SettingsManifestResponse(TypedDict):
 
 
 class SettingSpec(TypedDict):
-    """One setting from `SettingsManifestResponse.specs`; shard settings and templates use the same shape."""
+    """One setting from `SettingsManifestResponse.specs`.
+
+    Shard settings and templates use the same shape.
+    """
 
     fieldName: str
     """The setting's key in `SettingsManifestResponse.values`, eg. ``"smtp.host"``.
 
-    A shard field starting with ``$`` is one AMP keeps for every template, eg. ``"$MaxUsers"``.
+    A shard field starting with ``$`` is a field AMP keeps for every template, eg. ``"$MaxUsers"``.
     """
     paramFieldName: str
     effectiveKey: str
@@ -2430,14 +2485,15 @@ class SettingSpec(TypedDict):
     conditionValue: str
     """The value `conditionSetting` needs for this one to apply, eg. ``"Paper"``."""
     defaultValue: Optional[str]
-    "`None` for no default; always `None` on the platform settings."
+    """`None` for no default.
+    - Always `None` on the platform settings."""
     meta: str
     category: str
     """eg. ``"email"`` or ``"security"``."""
     subcategory: str
     special: str
     displayName: str
-    """A translation key, eg. ``"settings.smtp.host.name"``, not the name itself."""
+    """A translation key for the name, eg. ``"settings.smtp.host.name"``."""
     description: str
     "A translation key, like `displayName`."
     keywords: str
@@ -2457,16 +2513,14 @@ class SettingSpec(TypedDict):
     enumValues: dict[str, str]
     """A value to its label: a translation key for a ``"select"``, the unit itself for a ``"quantity"``. Often empty."""
     valueSourceId: str
-    """Where the candidate values come from, eg. ``"mojang.versions"``; see `ShardModule.get_shard_setting_candidates`."""
+    """Where the candidate values come from, eg. ``"mojang.versions"``. See `ShardModule.get_shard_setting_candidates`."""
     minValue: Optional[float]
     "`None` for no lower limit."
     maxValue: Optional[float]
     "`None` for no upper limit."
     isHostCap: bool
-    # TODO: Check against a live capture; typed from AMP's OpenAPI `SettingSpec` alone (#3-56.1z).
-    # Every capture has it `None`.
     multiplier: Optional[float]
-    "AMP reads a template's value but doesn't use it yet."
+    "AMP reads a template's value but doesn't use it yet, and every setting it sends has it `None`."
     multipleOf: Optional[float]
     "`None` for any step."
     maxLength: int
@@ -2483,8 +2537,10 @@ class SettingsSaveResponse(TypedDict):
 
     # TODO: Check against a live capture; typed from AMP's OpenAPI `SettingsSaveResult` alone (#3-51.7, #3-56.2ak).
     # AMP's docs say one comes back when exposure is turned off and the agent refuses to remove ports 80 and 443.
+    # Tried on AMP 3.0.2: `networking.exposePanel` turned off answered 204 with no body. A notice needs AMP's own HTTPS
+    # front, which Let's Encrypt can't give the test VMs.
     notices: list[CodedErrorResponse]
-    "What followed from the change and couldn't be done, each still to put right; the change itself stands."
+    "What followed from the change and couldn't be done, each still to put right. The change itself stands."
 
 
 class SetupAdminRequest(TypedDict):
@@ -2559,7 +2615,8 @@ class ShardAgentResponse(TypedDict):
     availableVersion: Optional[str]
     "The agent a restart would start, `None` when AMP can't tell."
     outOfDate: bool
-    "`True` only for a running shard whose agent is older; `False` whenever either version is unknown."
+    """`True` only for a running shard whose agent is older.
+    - `False` whenever either version is unknown."""
     spireId: str
     spireName: str
     spireVersion: Optional[str]
@@ -2567,7 +2624,8 @@ class ShardAgentResponse(TypedDict):
     installationVersion: str
     "The newest AMP version any spire reports."
     spireBehind: bool
-    "If the shard's spire runs an older AMP than the rest; it needs updating before a restart can help."
+    """If the shard's spire runs an older AMP than the rest.
+    - The spire then needs updating before a restart can help."""
 
 
 class ShardAppConfig(TypedDict):
@@ -2677,10 +2735,11 @@ class ShardCredentialResponse(TypedDict):
     "The credentials the logged in user may give the shard: their own credentials and the public credentials."
 
 
-# TODO: Check against a live capture; typed from AMP's OpenAPI `CustomPortDef` alone (#3-56.1z).
-# Every `ShardPortAssignments` captured has an empty `customPorts`.
 class ShardCustomPort(TypedDict):
-    """A port a user added to a shard, from `ShardPortAssignments.customPorts`; its number is in `assignments`."""
+    """A port a user added to a shard, from `ShardPortAssignments.customPorts`.
+
+    The port's number is in `assignments`.
+    """
 
     ref: str
     name: str
@@ -2700,11 +2759,11 @@ class ShardCustomPortRequest(TypedDict):
 
 
 class ShardDetailsRequest(TypedDict):
-    """The body of ``PATCH /api/shards/{id}``; a `None` field is left out."""
+    """The body of ``PATCH /api/shards/{id}``. A key left out keeps the shard's value."""
 
-    displayName: Optional[str]
-    description: Optional[str]
-    tags: Optional[list[str]]
+    displayName: NotRequired[str]
+    description: NotRequired[str]
+    tags: NotRequired[list[str]]
 
 
 class ShardEndpointResponse(TypedDict):
@@ -2730,21 +2789,24 @@ class ShardExtractRequest(TypedDict):
 
 
 class ShardExtractResponse(TypedDict):
-    """``POST /api/shards/{id}/files/extract``, how many files came out of an archive; a copy out of one answers it too."""
+    """``POST /api/shards/{id}/files/extract``, how many files came out of an archive.
+
+    A copy out of an archive answers with a `ShardExtractResponse` too.
+    """
 
     extracted: int
     skippedOnDisk: int
     "Files already there that weren't overwritten, or no longer in the archive."
     skippedDenied: int
-    "Files the logged in user may not write at the destination."
+    """Files the logged in user may not write at the destination.
+    - An archive entry whose path leads out of the destination with ``../`` counts here too."""
     skippedBlocked: int
     "Files of a type the panel blocks."
     skippedManaged: int
     "Files AMP writes itself from the shard's settings."
-    # TODO: Check against a live capture; typed from AMP's OpenAPI `ExtractResultDto` alone (#3-56.1z).
-    # Every capture has it empty.
     examples: list[str]
-    "A few of the skipped paths."
+    """A few of the skipped paths, as the archive names them, eg. ``"../notes.txt"``.
+    - The files counted in `skippedOnDisk` aren't listed."""
 
 
 class ShardFileACLResponse(TypedDict):
@@ -2774,7 +2836,7 @@ class ShardFileResponse(TypedDict):
     """One file or folder, from ``GET /api/shards/{id}/files``."""
 
     path: str
-    "Relative to the shard's folder, not to the folder listed."
+    "Relative to the shard's folder, even when a subfolder is listed."
     name: str
     isDirectory: bool
     isLink: bool
@@ -2801,29 +2863,33 @@ class ShardImportResponse(TypedDict):
     recovered: int
     refused: int
     nameOrigin: int
-    # TODO: Check these against a live capture; typed from AMP's OpenAPI `ImportChangeRecord` alone (#3-53, #3-56.1z).
-    # Every capture has them empty; they need an import that moves a port or leaves something behind.
     portsMoved: list[ShardPortOutcome]
-    "The ports that couldn't be kept, with the old and new numbers and why."
+    """The ports that couldn't be kept, with the old and new numbers and why.
+    - eg. a `ShardPortOutcome.reason` of 2 for a port another server holds."""
     settingsExcluded: list[str]
-    "Settings AMP kept for itself rather than taking from the files."
+    """Settings AMP kept for itself, leaving the files' values unused, eg. ``"server-port"``."""
     settingsMissing: list[str]
-    "Settings the files didn't have."
+    """Settings the files didn't have, eg. ``"difficulty"``."""
+    # TODO: Check against a live capture; typed from AMP's OpenAPI `ImportChangeRecord` alone (#3-53, #3-56.1z).
+    # Every capture has it empty. It needs a setting whose value names a path outside the shard or a program to run.
+    # Tried on AMP 3.0.2: a `minecraft-java` import that moved two ports and skipped three files left it empty.
     settingsRefused: list[str]
     "Settings AMP refused, as the value names a path outside the shard or a program to run."
     filesSkipped: list[ShardImportSkippedFile]
     hasAnythingToSay: bool
 
 
-# TODO: Check against a live capture; typed from AMP's OpenAPI `ImportSkippedFile` alone (#3-53, #3-56.1z).
-# Every capture has `filesSkipped` empty.
 class ShardImportSkippedFile(TypedDict):
     """A file an import left behind, from `ShardImportResponse.filesSkipped`."""
 
     path: str
-    "Relative to the server's folder, with forward slashes."
+    """Relative to the server's folder, with forward slashes.
+    - A folder on another file system ends in a slash, eg. ``"mnt/"``."""
     reason: str
-    "AMP's token for why."
+    """AMP's token for why the file was left behind, eg.:
+    - ``"linkLeavesTree"`` for a link to somewhere outside the server's folder.
+    - ``"special"`` for a special file, eg. a named pipe.
+    - ``"boundary"`` for a folder on another file system, eg. a mount."""
 
 
 class ShardInfraSettingsResponse(TypedDict):
@@ -2910,21 +2976,28 @@ class ShardPortAssignments(TypedDict):
     assignments: dict[str, int]
     """A port's `ref` to its number, eg. ``{"ServerPort": 25565}``."""
     customPorts: list[ShardCustomPort]
+    """The ports a user added to the shard.
+    - AMP sends it empty when it creates a shard, as a new shard has no custom port yet."""
     privatePortRefs: list[str]
     assignedAt: str
     assignedBySpireId: str
 
 
 class ShardPortOutcome(TypedDict):
-    """How one of a new shard's ports was given out, from `ShardCreatedResponse.portOutcomes`."""
+    """How one of a shard's ports was given out.
+
+    From `ShardCreatedResponse.portOutcomes` and `ShardImportResponse.portsMoved`.
+    """
 
     ref: str
     requested: Optional[int]
     assigned: int
     reason: int
     """Why the port is what it is, AMP's own numbers: 0 nothing found to keep, 1 kept as it was, 2 taken by another
-    server, 3 outside the range AMP hands out, 4 unavailable. A shard made by `Panel.create_shard` always reads 0, as
-    only an import finds ports to keep; 1 to 4 come from AMP's docs and haven't been seen live."""
+    server, 3 outside the range AMP hands out, 4 unavailable.
+    - A shard made by `Panel.create_shard` always reads 0, as only an import finds ports to keep.
+    - 2 is sent for a port another server holds on an import.
+    - 1, 3 and 4 are described in AMP's docs and not seen live."""
     moved: bool
 
 
@@ -2952,7 +3025,8 @@ class ShardResponse(TypedDict):
     displayName: str
     description: str
     name: str
-    "A short name made from the first display name; renaming doesn't change it."
+    """A short name made from the first display name.
+    - Renaming the shard doesn't change it."""
     templateSlug: str
     displayImageSource: str
     """eg. ``"steam:380840"`` or ``"internal:MinecraftJava"``."""
@@ -2970,7 +3044,8 @@ class ShardResponse(TypedDict):
     suspended: bool
     diskWarningAcked: bool
     deleted: bool
-    "A deleted shard stays until it is purged; most calls on it answer 409."
+    """A deleted shard stays until it is purged.
+    - Most calls on a deleted shard answer 409."""
     deletedAt: Optional[str]
 
 
@@ -2986,8 +3061,9 @@ class ShardScheduleRequest(TypedDict):
 
 
 class ShardScheduleResponse(TypedDict):
-    """One of a shard's schedules, from ``GET /api/shards/{id}/schedules``; making or changing one answers with it too.
+    """One of a shard's schedules, from ``GET /api/shards/{id}/schedules``.
 
+    Making or changing a schedule answers with a `ShardScheduleResponse` too.
     ``GET /api/shards/{id}/schedules/{schedule_id}`` answers one alone.
     """
 
@@ -2999,8 +3075,8 @@ class ShardScheduleResponse(TypedDict):
     nextFireTime: Optional[str]
     "`None` while it's off, or for an event trigger."
     withheld: list[ScheduleWithheld]
-    """The step parameters AMP hides from a user who can't change schedules, eg. a webhook's `url` and `body`; empty
-    for one who can."""
+    """The step parameters AMP hides from a user who can't change schedules, eg. a webhook's `url` and `body`.
+    - Empty for a user who can change schedules."""
 
 
 class ShardSettingCandidatesResponse(TypedDict):
@@ -3031,7 +3107,7 @@ class ShardSFTPResponse(TypedDict):
     userName: str
     folder: str
     hostKeyFingerprint: Optional[str]
-    "The spire's SSH host key, to check on the first connect; `None` for a shard on another spire than the panel's."
+    "The spire's SSH host key, to check on the first connect, `None` for a shard on another spire than the panel's."
     hasKeys: bool
     "If the logged in user has an SSH key added, see `AccountModule.add_ssh_key`."
 
@@ -3041,7 +3117,7 @@ class ShardSleepStatus(TypedDict):
 
     available: bool
     reason: Optional[str]
-    "Why it can't, in English; `None` when it can."
+    "Why the shard can't sleep, in English. `None` when it can."
     reasonCode: Optional[str]
     """A translation key for `reason`, eg. ``"agent.msg.sleepUnavailable"``."""
     reasonParams: Optional[dict[str, str]]
@@ -3099,8 +3175,9 @@ class ShardUsage(TypedDict):
     deletedAt: Optional[str]
     displayName: str
     limitMb: int
-    """The shard's disk limit, its `ShardInfraSettings.disk_limit_mb`; 0 for none, and 0 too until the next measure after
-    one is set."""
+    """The shard's disk limit, its `ShardInfraSettings.disk_limit_mb`.
+    - 0 for no limit.
+    - 0 too until the next measure after a limit is set."""
     limitLevel: str
     """``"None"``, ``"Warning"``, ``"Critical"`` or ``"Exceeded"``, against `limitMb` once the disk use is measured."""
 
@@ -3167,7 +3244,7 @@ class SpireEnrollmentAdmission(TypedDict):
     """eg. ``"4W26-457D-1PBK"``; the joining machine shows the same one in `HealthStatusResponse.messageParams`."""
     machineName: str
     sourceAddress: Optional[str]
-    """The address and port it came from, eg. ``"192.0.2.1:33002"``; `None` when AMP couldn't ask the message bus."""
+    """The address and port it came from, eg. ``"192.0.2.1:33002"``, `None` when AMP couldn't ask the message bus."""
     requestedAt: str
     lastSeenAt: str
     expiresAt: str
@@ -3212,7 +3289,8 @@ class SpireEnrollmentRequest(TypedDict):
     expiresInHours: NotRequired[int]
     entryNode: NotRequired[bool]
     publicHost: NotRequired[str]
-    "The entry node's public address; AMP ignores it on a standard enrolment."
+    """The entry node's public address.
+    - AMP ignores it on a standard enrolment."""
 
 
 class SpireEnrollmentResponse(TypedDict):
@@ -3235,7 +3313,7 @@ class SpireEnrollmentResponse(TypedDict):
     role: str
     """``"standard"``, or ``"publicentrynode"`` for a public entry node, which hosts no shards."""
     entryNodeHost: Optional[str]
-    """The public address AMP dials for an entry node, eg. ``"203.0.113.10"``; `None` on a standard enrolment."""
+    """The public address AMP dials for an entry node, eg. ``"203.0.113.10"``, `None` on a standard enrolment."""
     entryNodeState: Optional[str]
     """How AMP's last try to reach the entry node went: ``"waiting"``, ``"unreachable"``, ``"notpasted"``,
     ``"wrongsecret"`` or ``"collected"``. It stays ``"waiting"`` after a revoke."""
@@ -3246,17 +3324,19 @@ class SpireEnrollmentResponse(TypedDict):
     entryNodeStateParams: Optional[dict[str, str]]
     "Values for the `entryNodeStateCode` translation."
     entryNodeObservedHost: Optional[str]
-    "The address the entry node says it has, when it differs from `entryNodeHost`; `None` until it answers."
+    """The address the entry node says it has, when it differs from `entryNodeHost`.
+    - `None` until the entry node answers."""
     entryNodeBlockedPort: Optional[int]
     "The tunnel port the entry node can't bind, `None` when it can."
     # TODO: Check these two against a live capture; typed from AMP's OpenAPI `EnrollmentDto` alone (#3-56.2at).
     # Every capture has them `None`; they need an entry node AMP has reached.
     tunnelPhase: Optional[str]
-    "How far the entry node's tunnel has got, a `TunnelStatus.phase`; `None` before AMP collects its details."
+    "How far the entry node's tunnel has got, a `TunnelStatus.phase`, `None` before AMP collects its details."
     tunnelFault: Optional[str]
-    "What is wrong at the panel's end, eg. its system agent not running; `None` when nothing is, or the fault is elsewhere."
+    """What is wrong at the panel's end, eg. its system agent not running.
+    - `None` when nothing is wrong, or the fault is elsewhere."""
     admission: Optional[SpireEnrollmentAdmission]
-    "The machine that used the join file; `None` until one does."
+    "The machine that used the join file, `None` until a machine uses it."
 
 
 class SpireEnrollmentRevokeRequest(TypedDict):
@@ -3277,15 +3357,15 @@ class SpireImportBlockedItem(TypedDict):
 
     candidatePath: str
     reason: int
-    "Why, as a number; 1 was seen for a folder outside every import root."
-    # TODO: Check against a live capture; typed from AMP 3.0.2's OpenAPI `PreflightBlock` alone (#3-65).
-    # A preflight needs the system agent's import roots opened first.
+    """Why, as a number.
+    - 0 when `detail` says why, eg. a port in use.
+    - 1 means the folder is outside every import root.
+    - Other numbers aren't known."""
     detail: CodedErrorResponse
-    "What AMP found that blocks the server, as a code with its English text."
+    """What AMP found that blocks the server, as a code with its English text.
+    - eg. ``"import.error.portInUse"`` when a port the server uses is still open, as the server may still be running."""
 
 
-# TODO: Check against a live capture; typed from AMP's OpenAPI `DiscoveredPort` alone (#3-53, #3-56.2i).
-# Both captures have `portsDiscovered` empty.
 class SpireImportDiscoveredPort(TypedDict):
     """A port number a scan read from a found server's own config file, from `SpireImportRecovery.portsDiscovered`."""
 
@@ -3293,9 +3373,9 @@ class SpireImportDiscoveredPort(TypedDict):
     """The template port it belongs to, eg. ``"ServerPort"``."""
     port: int
     configFile: str
-    "The file it was read from."
+    """The file it was read from, eg. ``"server.properties"``."""
     address: str
-    "The key in that file."
+    """The key in that file, eg. ``"server-port"``."""
 
 
 class SpireImportEvidence(TypedDict):
@@ -3327,7 +3407,8 @@ class SpireImportMatch(TypedDict):
     templateSlug: str
     displayName: str
     confidence: int
-    "How sure AMP is, as a number; 1 (weak in the web panel's names) was seen."
+    """How sure AMP is, as a number.
+    - 1 is weak, in the web panel's names."""
     evidence: list[SpireImportEvidence]
 
 
@@ -3357,12 +3438,15 @@ class SpireImportReadyItem(TypedDict):
     exists: bool
     # TODO: Check these against a live capture; typed from AMP 3.0.2's OpenAPI `PreflightCandidate` alone (#3-53, #3-65).
     # As of AMP 3.0.1 a running server, and a folder imported before, both still left them empty.
+    # Tried on AMP 3.0.2: a listener on the folder's port moved the folder to `blocked` with `import.error.portInUse`,
+    # and `liveness` stayed empty. A preflight after the folder's import, with the shard still there, left
+    # `alreadyImportedAs` `None`.
     liveness: list[CodedErrorResponse]
-    """Signs the server is still running, each a code with its English text naming what was found; empty when AMP
-    found no such signs."""
+    """Signs the server is still running, each a code with its English text naming what was found.
+    - Empty when AMP found no such signs."""
     unavailable: Optional[CodedErrorResponse]
-    """Why AMP couldn't read the folder at all, eg. the system agent that reads it declined or didn't answer; `None`
-    when AMP could read it."""
+    """Why AMP couldn't read the folder at all, eg. the system agent that reads it declined or didn't answer.
+    - `None` when AMP could read the folder."""
     alreadyImportedAs: Optional[str]
     "The name of the shard already made from this folder, `None` when there's none."
 
@@ -3374,12 +3458,10 @@ class SpireImportRecovery(TypedDict):
     "The parts that can be brought back, the same bit flags as `SpireImportItem.content`."
     settingsRecovered: int
     "How many settings were read from the server's own config files."
-    # TODO: Check against a live capture; typed from AMP's OpenAPI `ImportRecoveryReport` alone (#3-53, #3-56.2i).
-    # Both captures have it empty.
     portsDiscovered: list[SpireImportDiscoveredPort]
     "The ports read from the server's config files."
     portsNotDiscovered: list[str]
-    """The template's port names nothing on disk gave, eg. ``"Voice"``; they get new numbers."""
+    """The template's port names nothing on disk gave, eg. ``"Voice"``. Those ports get new numbers."""
     primaryPortRecovered: bool
     "If the port players connect to was kept."
     settings: int
@@ -3414,10 +3496,8 @@ class SpireImportScanResponse(TypedDict):
     servers: list[SpireImportScanServer]
     unreadable: list[SpireImportUnreadable]
     "Folders AMP couldn't look in, eg. one outside every import root."
-    # TODO: Check against a live capture; typed from AMP's OpenAPI `DiscoveryResult` alone (#3-53, #3-56.2ar).
-    # Every capture has it empty.
     truncatedRoots: list[str]
-    "The roots where a cap stopped the scan."
+    "The roots where a cap stopped the scan, eg. a root holding a server folder nine folders down."
     timedOut: bool
 
 
@@ -3430,16 +3510,19 @@ class SpireImportScanServer(TypedDict):
     """Where AMP found it, the web panel's numbers: eg. 0 a folder named by hand, 8 LinuxGSM."""
     matches: list[SpireImportMatch]
     evidence: list[SpireImportEvidence]
-    suggestedName: str
+    suggestedName: Optional[str]
+    "`None` when no template matches the server. `matches` is empty then."
     installedVersion: Optional[str]
     installedVersionIsBuildId: bool
-    recovery: SpireImportRecovery
+    recovery: Optional[SpireImportRecovery]
+    "`None` when no template matches the server. `matches` is empty then."
     listingTruncated: bool
     links: int
-    # TODO: Check these against a live capture; typed from AMP's OpenAPI `DiscoveredServer` alone (#3-53, #3-56.2ar).
-    # As of AMP 3.0.0 a folder imported before still left them empty.
     unmatchedSteamAppIds: list[str]
-    "Steam apps found that no template covers."
+    "Steam apps found that no template covers, each app's ID as a string."
+    # TODO: Check these two against a live capture; typed from AMP's OpenAPI `DiscoveredServer` alone (#3-53, #3-56.2ar).
+    # As of AMP 3.0.0 a folder imported before still left them empty.
+    # Tried on AMP 3.0.2: a scan after the folder's import, with the shard still there, left both `None`.
     alreadyImportedShardId: Optional[str]
     "The shard already made from this folder, `None` when there's none."
     alreadyImportedAs: Optional[str]
@@ -3456,6 +3539,8 @@ class SpireImportSize(TypedDict):
     isUnderstated: bool
     # TODO: Check against a live capture; typed from AMP's OpenAPI `CandidateSize` alone (#3-53, #3-56.2ar).
     # Every capture has it empty.
+    # Tried on AMP 3.0.2: every preflight left it empty, a folder holding a root-only file among them. It needs a
+    # folder the system agent can't read, eg. a FUSE mount.
     unreadableDirectories: list[str]
     "Folders that couldn't be read, so their files aren't counted."
 
@@ -3497,7 +3582,7 @@ class SpireJavaRuntime(TypedDict):
     majorVersion: int
     "eg. 21; 0 when AMP couldn't tell."
     vendor: str
-    """eg. ``"OpenJDK"`` or ``"Adoptium"``; empty when AMP couldn't tell."""
+    """eg. ``"OpenJDK"`` or ``"Adoptium"``, empty when AMP couldn't tell."""
     kind: str
     """``"JDK"`` or ``"JRE"``, empty when AMP couldn't tell. A JRE package can read ``"JDK"``."""
     name: str
@@ -3505,14 +3590,13 @@ class SpireJavaRuntime(TypedDict):
     isDefault: bool
     "If it's the Java the machine's PATH finds."
     isSystemDefault: bool
-    """If it's the ``"$PATH/java"`` entry rather than a fixed install."""
-    # TODO: Check against a live capture; typed from AMP 3.0.2's OpenAPI `JavaRuntime` alone (#3-65).
-    # The spire captured lists no Java.
+    """If it's the ``"$PATH/java"`` entry or not.
+    - `False` for a fixed install."""
     inUsualDirectory: bool
-    """If the Java is in one of the folders AMP searches on every machine, eg. ``/usr/lib/jvm``, not only found
-    through the machine's `JAVA_HOME` or `PATH`.
-    - A shard's agent searches the same folders, so only such a Java is sure to be found when a shard picks a Java by
-      its major version."""
+    """If the Java is in one of the folders AMP searches on every machine, eg. ``/usr/lib/jvm``.
+    - `False` for a Java found only through the machine's `JAVA_HOME` or `PATH`, and for the ``"$PATH/java"`` entry.
+    - A shard's agent searches the same folders, so only a Java in one of these folders is sure to be found when a
+      shard picks a Java by its major version."""
 
 
 class SpirePlatform(TypedDict):
@@ -3630,7 +3714,7 @@ class SpireStartupResponse(TypedDict):
     shardName: str
     startOnBoot: bool
     order: int
-    "A new shard has 100; saving sets each shard sent to its place in the list sent."
+    "A new shard has 100. Saving sets each shard sent to its place in the list sent."
 
 
 class SpireStorageResponse(TypedDict):
@@ -3669,7 +3753,10 @@ class SSHKeyRequest(TypedDict):
 
 
 class SSHKeyResponse(TypedDict):
-    """One of the logged in user's SFTP keys, from ``GET /api/profile/sshkeys``; adding one answers with it too."""
+    """One of the logged in user's SFTP keys, from ``GET /api/profile/sshkeys``.
+
+    Adding a key answers with an `SSHKeyResponse` too.
+    """
 
     id: str
     label: str
@@ -3689,7 +3776,8 @@ class SystemBusResponse(TypedDict):
     managed: bool
     "If AMP runs the bus itself."
     isPublic: bool
-    "If other machines can reach it; a new spire can only join once it's public."
+    """If other machines can reach the bus.
+    - A new spire can only join once the bus is public."""
     joinInfo: BusJoinInfo
     # TODO: Check against a live capture; typed from AMP's OpenAPI `BusInfo` alone (#3-56.2at).
     # Every capture is of a bus AMP runs, which leaves it empty.
@@ -3706,8 +3794,11 @@ class SystemBusResponse(TypedDict):
 class TaskResponse(TypedDict):
     """``GET /api/tasks/{tenant_id}/{task_id}``, AMP's own record of a task and its steps.
 
-    Not the same shape as a `RunningTask`: it has no `state`, `name`, message or `progressPercent`, but it has each
-    step, and it stays after the task leaves the running list.
+    The shape differs from a `RunningTask`:
+
+    - It has no `state`, `name`, message or `progressPercent`.
+    - It has each step.
+    - It stays after the task leaves the running list.
     """
 
     id: str
@@ -3740,7 +3831,8 @@ class TaskResponse(TypedDict):
     completedAt: Optional[str]
     "`None` until it finishes."
     cancellationRequestedAt: Optional[str]
-    "When `TaskModule.cancel_task` was sent, `None` when it wasn't; set even when the task finished anyway."
+    """When `TaskModule.cancel_task` was sent, `None` when it wasn't.
+    - Set even when the task finished anyway."""
     isTerminal: bool
     "If the task has finished."
 
@@ -3771,7 +3863,7 @@ class TaskStep(TypedDict):
     """A translation key on a failed step, eg. ``"tasks.error.stepFailed"``."""
     stackTrace: Optional[Any]
     duration: Optional[str]
-    """A time span, eg. ``"00:00:00.8139796"``; `None` while it runs and on a step that never started."""
+    """A time span, eg. ``"00:00:00.8139796"``, `None` while the step runs and on a step that never started."""
 
 
 class TaskStepProgress(TypedDict):
@@ -3950,12 +4042,12 @@ class TemplateMetadata(TypedDict):
     containerPolicy: int
     containerPolicyReason: str
     extraSetupStepsURI: str
-    # TODO: Check these two against a live capture; typed from AMP's OpenAPI `SpecMetadata` alone (#3-56.1z).
-    # Every template captured has them empty.
     prerequisites: list[str]
-    "Packages the host must have."
+    """Packages the host must have.
+    - AMP's templates leave it empty."""
     extraContainerPackages: list[str]
-    "Packages AMP adds to the container image."
+    """Packages AMP adds to the container image.
+    - Most templates leave it empty, eg. ``"ark-sa"`` lists ``["pciutils"]``."""
     configReleaseState: int
     noCommercialUsage: bool
     eulaLocation: str
@@ -3988,7 +4080,10 @@ class TemplatePort(TypedDict):
 
 
 class TemplatePortReferences(TypedDict):
-    """Which of a template's ports does what, from `TemplateResponse.portReferences`; ``"0"`` means none."""
+    """Which of a template's ports does what, from `TemplateResponse.portReferences`.
+
+    ``"0"`` means no port.
+    """
 
     adminPortRef: str
     primaryApplicationPortRef: str
@@ -3997,7 +4092,7 @@ class TemplatePortReferences(TypedDict):
 
 
 class TemplateResponse(TypedDict):
-    """One game template, from ``GET /api/templates``: the whole definition, not a summary."""
+    """One game template's whole definition, from ``GET /api/templates``."""
 
     id: str
     schemaVersion: int
@@ -4020,7 +4115,7 @@ class TemplateResponse(TypedDict):
     backupExclusions: list[str]
     """Paths a snapshot leaves out, eg. ``"logs/"``."""
     locale: dict[str, dict[str, str]]
-    "A language to its translation keys and text; often empty."
+    "A language to its translation keys and text. Often empty."
     steamLoginPlatforms: int
     """The systems whose first update needs a Steam login, as flags where 1 is Windows and 2 is Linux.
     - eg. 0 for no system, and 7 for the Call of Duty templates.
@@ -4062,7 +4157,8 @@ class TemplateUpdateStage(TypedDict):
     """
 
     updateSource: int
-    "What the step does, eg. 3 downloads a Steam app; the numbers aren't named anywhere AMP shows."
+    """What the step does, eg. 3 downloads a Steam app.
+    - The numbers aren't named anywhere AMP shows."""
     updateStageName: str
     updateStageDescription: Optional[str]
     updateSourcePlatform: int
@@ -4105,7 +4201,7 @@ class TemplateVersionSource(TypedDict):
     dependsOn: list[str]
 
 
-# The claims `Session` reads from a token; the functional form, as the keys aren't names.
+# The claims `Session` reads from a token. We use the functional form, as the keys aren't names.
 TokenClaims = TypedDict(
     "TokenClaims",
     {
@@ -4136,14 +4232,15 @@ class TunnelEnd(TypedDict):
     spireName: str
     keyPublished: bool
     agentInstalled: bool
-    "If the spire's tunnel agent is in place; `False` until AMP puts it there by itself on first use."
+    """If the spire's tunnel agent is in place.
+    - `False` until AMP puts the agent there by itself on first use."""
     agentReachable: bool
     agentError: Optional[str]
     """eg. ``"The file does not exist."`` while `agentInstalled` is `False`."""
 
 
 class TunnelFrontHost(SpireEnrollmentHostResponse):
-    """One address a tunnel front is reached on, from `TunnelFrontResponse.hosts`; the same shape as an enrolment host."""
+    """One address a tunnel front is reached on, from `TunnelFrontResponse.hosts`, shaped like an enrolment host."""
 
 
 class TunnelFrontResponse(TypedDict):
@@ -4196,7 +4293,8 @@ class TunnelStatus(TypedDict):
     tunnelId: str
     up: bool
     rttMs: float
-    "The round trip over the tunnel, eg. 1.5; 0 while it's down."
+    """The round trip over the tunnel, eg. 1.5.
+    - 0 while the tunnel is down."""
     lastProbeAt: str
     phase: str
     """One of ``"Provisioning"``, ``"AgentRejected"``, ``"AgentUnreachable"``, ``"Connecting"``, ``"Up"``,
@@ -4223,7 +4321,7 @@ class UpdateRolledBack(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `SpireBehindDto` alone (#3-47.8, #3-56.2ao).
 # Every capture has `spiresBehind` empty: there was no older AMP 3 release to put a spire behind.
 class UpdateSpireBehind(TypedDict):
-    """A spire on an older AMP than the rest, from `UpdateStatusResponse.spiresBehind`; see `SpireModule.apply_spire_update`."""
+    """A spire on an older AMP than the rest, from `UpdateStatusResponse.spiresBehind`, see `SpireModule.apply_spire_update`."""
 
     spireId: str
     name: str
@@ -4265,7 +4363,7 @@ class UpdateStatusResponse(TypedDict):
     # TODO: Check against a live capture; typed from AMP's OpenAPI `UpdateStatusDto` alone (#3-47.8, #3-56.2ao).
     # Every capture has it empty.
     spiresBehind: list[UpdateSpireBehind]
-    "The spires on an older version than `installationVersion`, each updated on its own."
+    "The spires on an older version than `installationVersion`, each updated separately."
     canUpdateSpires: bool
     packageManaged: bool
     "If the machine's package manager updates AMP, so nothing here can."
@@ -4274,8 +4372,8 @@ class UpdateStatusResponse(TypedDict):
     rolledBack: Optional[UpdateRolledBack]
     "The update this machine last took back, `None` when there's none."
     systemAgentHold: Optional[UpdateSystemAgentHold]
-    """The offered version, when AMP holds it back until the machine's system agent is updated; `None` when no version
-    is held back.
+    """The offered version, when AMP holds it back until the machine's system agent is updated.
+    - `None` when no version is held back.
     - Its `installerUrl` is the version's installer, which updates the system agent."""
 
 
@@ -4307,7 +4405,10 @@ class UserCreateRequest(TypedDict):
 
 
 class UserResponse(TypedDict):
-    """One user from ``GET /api/users``; getting, creating or updating one answers with it too."""
+    """One user from ``GET /api/users``.
+
+    Getting, creating or updating a user answers with a `UserResponse` too.
+    """
 
     id: str
     userName: str
@@ -4326,18 +4427,18 @@ class UserResponse(TypedDict):
 
 
 class UserUpdateRequest(TypedDict):
-    """The body of ``PUT /api/users/{id}``; a `None` field is left out."""
+    """The body of ``PUT /api/users/{id}``. A key left out keeps the user's value."""
 
-    displayName: Optional[str]
-    email: Optional[str]
-    roleIds: Optional[list[str]]
-    suspended: Optional[bool]
-    passwordExpires: Optional[bool]
-    requirePasswordChange: Optional[bool]
+    displayName: NotRequired[str]
+    email: NotRequired[str]
+    roleIds: NotRequired[list[str]]
+    suspended: NotRequired[bool]
+    passwordExpires: NotRequired[bool]
+    requirePasswordChange: NotRequired[bool]
 
 
 class ValidationErrorResponse(TypedDict):
-    """A list of refusals, eg. a password the policy rejects (400)."""
+    """A list of refusals, eg. the 400 for a password the policy rejects."""
 
     errors: list[str]
 

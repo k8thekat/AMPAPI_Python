@@ -63,7 +63,7 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class AccountModule(Base):
-    """The calls for user accounts: users, roles, invites and the logged in user's own profile.
+    """The calls for users, roles, invites and the logged in user's own profile.
 
     Taking an invite needs no account yet, so it's :meth:`Session.accept_invite`.
 
@@ -261,7 +261,8 @@ class AccountModule(Base):
         user_name : :class:`str`
             The username the new account gets.
         role_ids : list[:class:`str`]
-            The roles the new account gets; AMP wants at least one role that exists.
+            The roles the new account gets.
+            - AMP wants at least one role that exists.
         expires_in_hours : :class:`int`
             How long the invite code works for. AMP keeps the value between 1 and 720, so 0 becomes 1.
         display_name : Union[:class:`str`, None], optional
@@ -298,8 +299,9 @@ class AccountModule(Base):
         name : :class:`str`
             The role's name; no two roles can share a name.
         permissions : list[:class:`str`]
-            The permission strings, eg. ``["users.read", "spire.*.shard.*.view"]``; a leading ``-`` denies that
-            permission. AMP doesn't check that the permissions exist, so a typo grants nothing.
+            The permission strings, eg. ``["users.read", "spire.*.shard.*.view"]``.
+            - A leading ``-`` denies that permission.
+            - AMP doesn't check that the permissions exist, so a typo grants nothing.
         description : :class:`str`, optional
             A description of the role, by default "".
 
@@ -340,14 +342,16 @@ class AccountModule(Base):
         user_name : :class:`str`
             The new user's username.
         password : :class:`str`
-            The new user's password; it has to pass :meth:`Session.get_password_policy`.
+            The new user's password.
+            - The password has to pass :meth:`Session.get_password_policy`.
         email : Union[:class:`str`, None], optional
             The new user's email address, by default None for a user without an email address.
         display_name : Union[:class:`str`, None], optional
             The new user's display name, by default None.
         role_ids : Union[list[:class:`str`], None], optional
             The roles to give the new user, by default None.
-            - A user can have no roles, and AMP drops an ID that matches no role without an error.
+            - A user can have no roles.
+            - AMP drops an ID that matches no role, without an error.
         password_expires : :class:`bool`, optional
             If the password runs out after the platform's maximum age or not, by default False.
         require_password_change : :class:`bool`, optional
@@ -438,8 +442,8 @@ class AccountModule(Base):
 
         Endpoint: ``DELETE /api/profile/passkeys/{passkey_id}``
 
-        AMP wants a recent proof of the password to remove a passkey; call :meth:`Session.reauth` first if AMP answers
-        ``"auth.error.recentProofRequired"``.
+        AMP wants a recent proof of the password to remove a passkey. If AMP answers
+        ``"auth.error.recentProofRequired"``, call :meth:`Session.reauth`, then try again.
 
         Parameters
         ----------
@@ -553,8 +557,8 @@ class AccountModule(Base):
 
         Endpoint: ``POST /api/profile/recovery-codes``
 
-        AMP wants a recent proof of the password to make new codes. A fresh login counts; later on, call
-        :meth:`Session.reauth` first if AMP answers ``"auth.error.recentProofRequired"``.
+        AMP wants a recent proof of the password to make new codes. A fresh login counts. Later on, if AMP answers
+        ``"auth.error.recentProofRequired"``, call :meth:`Session.reauth`, then try again.
 
         .. warning::
             AMP never shows the codes again, so keep them somewhere safe. The new set replaces the old set.
@@ -771,7 +775,7 @@ class AccountModule(Base):
 
         Endpoint: ``POST /api/users/{user_id}/logout``
 
-        Ending the logged in user's sessions ends this session too; the next call logs in again.
+        Ending the logged in user's sessions ends this session too, so the next call logs in again.
         The user can log straight back in.
 
         Parameters
@@ -1004,10 +1008,16 @@ class AccountModule(Base):
             live.
 
         """
-        data: RoleUpdateRequest = {"name": name, "description": description, "permissions": permissions}
-
         # We only send what changes. AMP keeps a value that's left out.
-        return await self._request(method="PUT", path=f"/api/roles/{role_id}", data=self._without_none(mapping=data))
+        data: RoleUpdateRequest = {}
+        if name is not None:
+            data["name"] = name
+        if description is not None:
+            data["description"] = description
+        if permissions is not None:
+            data["permissions"] = permissions
+
+        return await self._request(method="PUT", path=f"/api/roles/{role_id}", data=data)
 
     async def update_user(
         self,
@@ -1060,14 +1070,19 @@ class AccountModule(Base):
             live.
 
         """
-        data: UserUpdateRequest = {
-            "displayName": display_name,
-            "email": email,
-            "roleIds": role_ids,
-            "suspended": suspended,
-            "passwordExpires": password_expires,
-            "requirePasswordChange": require_password_change,
-        }
-
         # We only send what changes. AMP keeps a value that's left out.
-        return await self._request(method="PUT", path=f"/api/users/{user_id}", data=self._without_none(mapping=data))
+        data: UserUpdateRequest = {}
+        if display_name is not None:
+            data["displayName"] = display_name
+        if email is not None:
+            data["email"] = email
+        if role_ids is not None:
+            data["roleIds"] = role_ids
+        if suspended is not None:
+            data["suspended"] = suspended
+        if password_expires is not None:
+            data["passwordExpires"] = password_expires
+        if require_password_change is not None:
+            data["requirePasswordChange"] = require_password_change
+
+        return await self._request(method="PUT", path=f"/api/users/{user_id}", data=data)

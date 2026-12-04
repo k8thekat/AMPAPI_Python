@@ -396,6 +396,10 @@ body, enum and reply, which settled several of these before any call.
 - AMP's routes ignore case; the library sends every route in lower case (checked live 2026-11-07).
 - AMP 3.0.1 removed `POST /api/shards/{id}/files/zip`, which now answers 404. `download_shard_files` uses the 3.0.1
   zip ticket instead: `POST .../files/zip-ticket` with the paths, then `GET .../files/zip?ticket=...` at once (#3-60a).
+- A request TypedDict marks a key the library leaves out of the body as `NotRequired[...]` (Kat, 2026-11-22, #3-51.10f).
+- `Optional[...]` marks a key the library sends as `null`.
+- `NotRequired[Optional[...]]` marks a key that may be left out or sent as `null`.
+- A key that is always sent with a real value is neither.
 
 ## Sessions (#3-47)
 

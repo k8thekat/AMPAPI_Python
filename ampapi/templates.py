@@ -86,7 +86,7 @@ class TemplateModule(Base):
         Raises
         ------
         AMPAPIRequestError
-            **404** - If there's no source with that ID. AMP's `message` is an English sentence, not a code.\n
+            **404** - If there's no source with that ID. AMP sends an English sentence as the `message`, with no code.\n
             **409** - If no source has synced yet.
 
         """

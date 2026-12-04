@@ -47,8 +47,8 @@ class AnalyticsModule(Base):
     """The calls for player analytics: the players a panel's shards have seen, their sessions and addresses.
 
     Players are keyed by a `userKey` (see :meth:`get_analytics_users`). A shard only keeps names, countries, addresses
-    and profiles for its players with its `userSpecificData` setting on; without it a player has a key and sessions
-    only. The audit log is :class:`AuditModule`.
+    and profiles for its players with its `userSpecificData` setting on. Without that setting, a player has only a key
+    and sessions. The audit log is :class:`AuditModule`.
 
     .. note::
         Most calls take `demo`, the web panel's developer switch for made-up demo data. Only a debug build of AMP
@@ -80,7 +80,7 @@ class AnalyticsModule(Base):
         Returns
         -------
         :class:`AnalyticsForgetResponse`
-            How many records, over how many days, were erased; 0 and 0 when there was nothing.
+            How many records, over how many days, were erased. Both counts are 0 when there was nothing to erase.
 
         Raises
         ------
@@ -357,7 +357,7 @@ class AnalyticsModule(Base):
         shard_ids: Optional[list[str]] = None,
         demo: bool = False,
     ) -> AnalyticsUserSessionsResponse:
-        """Get one player's history. An unknown player gets an empty history, not an error.
+        """Get one player's history. An unknown player gets an empty history, without an error.
 
         |coro|
 

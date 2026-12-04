@@ -47,8 +47,8 @@ class HTTPSModule(Base):
 
         Endpoint: ``POST /api/https/check``
 
-        It changes nothing. A name that isn't a domain name is answered rather than refused, with `outcome`
-        ``"invalid"``.
+        It changes nothing. A name that isn't a domain name gets an answer with `outcome` ``"invalid"``, without an
+        error.
 
         Parameters
         ----------
@@ -123,7 +123,7 @@ class HTTPSModule(Base):
 
         Endpoint: ``POST /api/https/recheck``
 
-        AMP answers at once (202); follow the recheck with :meth:`get_https_setup_status`.
+        AMP answers at once (202), so follow the recheck with :meth:`get_https_setup_status`.
 
         Raises
         ------
@@ -138,7 +138,7 @@ class HTTPSModule(Base):
     # TODO: Check the reply against a live capture; typed from AMP's OpenAPI `HttpsState` alone (#3-47.10, #3-56.2al).
     # Removing AMP's own HTTPS needs it set up first, which Let's Encrypt can't give the test VMs.
     async def remove_https(self) -> HTTPSStateResponse:
-        """Remove AMP's own HTTPS; the panel stays on plain HTTP at its own port.
+        """Remove AMP's own HTTPS, leaving the panel on plain HTTP at its own port.
 
         |coro|
 
@@ -204,7 +204,7 @@ class HTTPSModule(Base):
 
         Endpoint: ``POST /api/https/setup``
 
-        AMP answers at once (202) and runs the checks in the background; follow the setup with
+        AMP answers at once (202) and runs the checks in the background, so follow the setup with
         :meth:`get_https_setup_status`. Let's Encrypt has to reach the panel, so the setup can't work on a machine only
         reachable on its own network.
 

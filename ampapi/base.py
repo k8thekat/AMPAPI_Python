@@ -100,7 +100,7 @@ class Base:
             The query string, by default None.
             - A list value repeats its key, eg. ``{"shard": ["a", "b"]}`` is sent as ``shard=a&shard=b``.
         raw_bytes : :class:`bool`, optional
-            If a successful reply should come back as bytes rather than JSON or not, by default False.
+            If a successful reply should come back as bytes (True) or as JSON (False), by default False.
             - Downloads need `raw_bytes`.
             - An error is still read as JSON, or kept as text when the error isn't JSON.
         use_token : :class:`bool`, optional

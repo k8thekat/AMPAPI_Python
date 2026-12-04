@@ -123,9 +123,10 @@ class AMPAPIPanelVersionError(AMPAPIError):
 
 
 class AMPAPIPasskeyRequiredError(AMPAPIError):
-    """Raised when the account needs a second factor; nothing was logged in.
+    """Raised when the account needs a second factor.
 
-    Send one of the account's recovery codes to :meth:`~ampapi.Session.second_factor`. A passkey itself needs a browser.
+    Nothing was logged in. Send one of the account's recovery codes to :meth:`~ampapi.Session.second_factor`.
+    A passkey itself needs a browser.
 
     .. warning::
         Passkeys need the panel on HTTPS.
@@ -147,9 +148,9 @@ class AMPAPIPasskeyRequiredError(AMPAPIError):
 
 
 class AMPAPIPasswordChangeRequiredError(AMPAPIError):
-    """Raised when the account has to change its password before it can log in; nothing was logged in.
+    """Raised when the account has to change its password before it can log in.
 
-    Call :meth:`~ampapi.Session.change_expired_password` with the new password.
+    Nothing was logged in. Call :meth:`~ampapi.Session.change_expired_password` with the new password.
 
     Attributes
     ----------
@@ -174,7 +175,7 @@ class AMPAPIPasswordChangeRequiredError(AMPAPIError):
 class AMPAPIRequestError(AMPAPIError):
     """Raised for an error response from the AMP API.
 
-    AMP answers errors in a few shapes; whichever arrived, its parts are on the attributes below.
+    AMP answers errors in a few shapes. Whichever shape arrived, its parts are on the attributes below.
 
     Attributes
     ----------

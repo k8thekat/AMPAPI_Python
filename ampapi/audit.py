@@ -71,7 +71,7 @@ class AuditModule(Base):
         action : Union[:class:`str`, None], optional
             Only this action, eg. ``"ShardCreated"`` (any case), by default None.
             - See :meth:`get_audit_facets` for the actions logged so far.
-            - An action AMP doesn't know, eg. a misspelt action, gives no events rather than an error.
+            - An action AMP doesn't know, eg. a misspelt action, gives no events, without an error.
         origin : Union[:class:`AuditOrigin`, None], optional
             Only events with this origin, by default None.
         min_severity : Union[:class:`AuditSeverity`, None], optional
@@ -183,7 +183,7 @@ class AuditModule(Base):
         action : Union[:class:`str`, None], optional
             Only this action, eg. ``"ShardCreated"`` (any case), by default None.
             - See :meth:`get_audit_facets` for the actions logged so far.
-            - An action AMP doesn't know, eg. a misspelt action, gives no flows rather than an error.
+            - An action AMP doesn't know, eg. a misspelt action, gives no flows, without an error.
         origin : Union[:class:`AuditOrigin`, None], optional
             Only flows started with this origin, by default None.
             - A flow never starts with an `AuditOrigin.user_flow` event, so `AuditOrigin.user_flow` finds no flows.
@@ -254,7 +254,8 @@ class AuditModule(Base):
         Parameters
         ----------
         correlation_id : :class:`str`
-            The flow's `correlationId` from :meth:`get_audit_roots`; the root event's own `id` gives 404.
+            The flow's `correlationId` from :meth:`get_audit_roots`.
+            - Passing the root event's `id` gives 404.
 
         Returns
         -------

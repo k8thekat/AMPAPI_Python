@@ -243,7 +243,9 @@ class ShardState(IntEnum):
 
 
 class SnapshotContent(IntFlag):
-    """What a snapshot holds, named as the web panel names it; the flags add up, eg. 7 is all three.
+    """What a snapshot holds, named as the web panel names it.
+
+    The flags add up, eg. 7 is all three flags.
 
     .. versionadded:: 6.0.0
     """

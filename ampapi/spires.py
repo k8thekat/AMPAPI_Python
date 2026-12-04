@@ -74,7 +74,8 @@ class Spire:
     one there; both call :meth:`Panel.get_shards` and :meth:`Panel.create_shard`.
 
     A spire that joined serves the whole panel API too, so a :class:`Panel` can talk to any of them. The data's
-    `isLocal` is relative to the machine that answered, not a property of the spire.
+    `isLocal` is relative to the machine that answered, so the same spire can read `True` from one machine and `False`
+    from another.
 
     Two spire objects are equal, and hash the same, when they have the same ID, so they work in sets and as dict keys.
     They sort by `display_name`.
@@ -598,8 +599,8 @@ class SpireModule(Base):
 
         .. warning::
             AMP accepts it while the datastore still holds an orphan folder. The folder stays on disk, and with
-            the datastore gone the API can't reach it to purge it; adding a datastore at the same path again lists it
-            once more. Purge the orphans first, see :meth:`purge_spire_orphan_directory`.
+            the datastore gone the API can't reach the folder to purge it. Adding a datastore at the same path again
+            lists the folder once more. Purge the orphans first, see :meth:`purge_spire_orphan_directory`.
 
         .. note::
             :meth:`get_spire_usage` still lists the deleted datastore and its orphans until the next scan, eg.
@@ -717,7 +718,7 @@ class SpireModule(Base):
         Returns
         -------
         :class:`SettingsManifestResponse`
-            The settings and their values; a spire's have no actions.
+            The settings and their values. A spire's settings have no actions.
 
         """
         return await self._request(method="GET", path=f"/api/settings/spire/{spire_id}/manifest")
@@ -752,7 +753,8 @@ class SpireModule(Base):
         Parameters
         ----------
         spire_id : :class:`str`
-            The spire's ID. An unknown one gets an offline state, not an error.
+            The spire's ID.
+            - An unknown ID gets an offline state, without an error.
 
         Returns
         -------
@@ -818,9 +820,9 @@ class SpireModule(Base):
         Endpoint: ``POST /api/spires/{spire_id}/import``
 
         AMP answers at once (202), and a ``"ServerImport"`` running task does the import, see
-        :meth:`TaskModule.get_running_tasks`. It has one sub-task per server, whose `targetId` becomes the new shard's
-        ID; a server that fails is told there, not here. :meth:`ShardModule.get_shard_import` then has what the import
-        brought across.
+        :meth:`TaskModule.get_running_tasks`. The task has a sub-task for each server. Each sub-task's `targetId`
+        becomes the new shard's ID. A server that fails shows in its sub-task, because this call answers before the
+        import runs. :meth:`ShardModule.get_shard_import` then has what the import brought across.
 
         .. warning::
             AMP doesn't stop the same folder being imported twice, and its scan and preflight don't mark it as done.
@@ -833,8 +835,9 @@ class SpireModule(Base):
         items : list[:class:`SpireImportItem`]
             The servers to import, from :meth:`scan_spire_imports`.
         enter_other_volumes : :class:`bool`, optional
-            If AMP copies a disk mounted inside a server's folder, eg. a second disk holding its worlds, rather than
-            stopping at it or not, by default False.
+            If AMP copies a disk mounted inside a server's folder or not, eg. a second disk holding its worlds, by
+            default False.
+            - With `False`, AMP stops at the mounted disk.
 
         Returns
         -------
@@ -858,7 +861,7 @@ class SpireModule(Base):
 
         Endpoint: ``POST /api/spires/{spire_id}/import/preflight``
 
-        A path AMP can't use lands in `blocked` rather than raising, and so does an empty `items`. It doesn't check
+        A path AMP can't use lands in `blocked`, without an error. An empty `items` lands there too. It doesn't check
         the `templateSlug`. AMP runs the same check again when the import is sent, so send both the same values.
 
         Parameters
@@ -868,7 +871,8 @@ class SpireModule(Base):
         items : list[:class:`SpireImportItem`]
             The servers to check, from :meth:`scan_spire_imports`.
         enter_other_volumes : :class:`bool`, optional
-            If AMP copies a disk mounted inside a server's folder rather than stopping at it or not, by default False.
+            If AMP copies a disk mounted inside a server's folder or not, by default False.
+            - With `False`, AMP stops at the mounted disk.
             - `enter_other_volumes` changes the space the import needs.
 
         Returns
@@ -888,7 +892,7 @@ class SpireModule(Base):
 
         Endpoint: ``POST /api/spires/{spire_id}/purge-expired-shards``
 
-        AMP keeps a deleted shard for 30 days. A shard deleted less than 30 days ago stays; use
+        AMP keeps a deleted shard for 30 days. A shard deleted less than 30 days ago stays. Use
         :meth:`ShardModule.purge_shard` to purge that shard now. The spire carries on with the work after the reply, and
         the outcome, any shard the spire couldn't purge included, goes to the audit log.
 
@@ -1020,9 +1024,10 @@ class SpireModule(Base):
 
         .. note::
             With `automatic`, AMP only looks in its own fixed list of other panels' folders (Pterodactyl, Pelican,
-            PufferPanel, Crafty, Multicraft, GameAP, Docker volumes), not LinuxGSM's. Any other folder must be listed in
-            `AllowedImportRoots` in the spire's ``/etc/amp3/sysagent.conf``, or it comes back in `unreadable`. As of
-            AMP 3.0.0 the agent can't see under ``/home`` at all, even when it's allowed.
+            PufferPanel, Crafty, Multicraft, GameAP, Docker volumes). LinuxGSM's folders aren't on that list, so they
+            must be listed in `AllowedImportRoots` in the spire's ``/etc/amp3/sysagent.conf`` like any other folder, or
+            they come back in `unreadable`. As of AMP 3.0.0 the agent can't see under ``/home`` at all, even when it's
+            allowed.
 
         Parameters
         ----------
@@ -1102,7 +1107,7 @@ class SpireModule(Base):
         Returns
         -------
         list[:class:`SpireStartupResponse`]
-            The entries AMP saved, only those sent; :meth:`get_spire_startup` has the whole order.
+            The entries AMP saved, only those sent. :meth:`get_spire_startup` has the whole order.
 
         """
         return await self._request(method="PUT", path=f"/api/spires/{spire_id}/startup", data=entries)
@@ -1182,8 +1187,8 @@ class SpireModule(Base):
         Raises
         ------
         ValueError
-            If the spire has no datastore with that ID, before anything is changed. AMP would make a new datastore
-            with that ID rather than refuse it.
+            If the spire has no datastore with that ID, before anything is changed. AMP itself would make a new
+            datastore with that ID.
 
         """
         datastores: list[DatastoreResponse] = await self.get_spire_datastores(spire_id=spire_id)

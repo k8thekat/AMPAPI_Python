@@ -41,7 +41,7 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class LicenceModule(Base):
-    """The calls for the panel's licences: checking a key, activating it, its terms and removing it.
+    """The calls to check, activate and remove the panel's licences, and to read their terms.
 
     .. versionadded:: 6.0.0
 
@@ -101,7 +101,7 @@ class LicenceModule(Base):
 
         The panel can restart once licensed: :meth:`PlatformModule.get_health_status` reads ``"starting"`` until it is
         ``"ready"`` again, and a setting read before then can look unapplied. Activating an edition that is already
-        active refreshes it rather than adding another.
+        active refreshes that edition, without adding a second copy of it.
 
         Parameters
         ----------
@@ -133,7 +133,7 @@ class LicenceModule(Base):
 
         Endpoint: ``DELETE /api/licence/{spire_id}/{grade_id}``
 
-        Anything only that edition allowed stops at once; the key can be activated again later. With no licence left,
+        Anything only that edition allowed stops at once. The key can be activated again later. With no licence left,
         :meth:`PlatformModule.get_health_status` reads ``"preview-licence"`` until one is activated again.
 
         Parameters

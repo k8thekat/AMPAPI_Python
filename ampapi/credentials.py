@@ -62,7 +62,7 @@ class CredentialModule(Base):
         Parameters
         ----------
         kind : :class:`CredentialKind`
-            What the credential is for: ``"SteamCmd"``, ``"Smtp"``, ``"DiscordWebhook"`` or ``"ApiKey"``.
+            What the credential is for, one of ``"SteamCmd"``, ``"Smtp"``, ``"DiscordWebhook"`` or ``"ApiKey"``.
         title : :class:`str`
             A name for the credential.
         username : :class:`str`

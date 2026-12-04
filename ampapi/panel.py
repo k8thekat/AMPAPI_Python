@@ -189,7 +189,7 @@ class Panel(
 
         Endpoints: ``POST /api/shards/{shard_id}/clone``, then ``GET /api/shards/{shard_id}`` for the copy
 
-        A ``"ShardClone"`` task copies the files, see :meth:`TaskModule.get_running_tasks`; a copy of the configuration
+        A ``"ShardClone"`` task copies the files, see :meth:`TaskModule.get_running_tasks`. A copy of the configuration
         alone is done at once. The copy's ports are free ones on its spire, so they can differ from the original's.
 
         Parameters
@@ -253,7 +253,7 @@ class Panel(
         Parameters
         ----------
         template_slug : :class:`str`
-            The template, eg. ``"minecraft-java"``; see :meth:`TemplateModule.get_templates`.
+            The template, eg. ``"minecraft-java"``. See :meth:`TemplateModule.get_templates`.
         display_name : :class:`str`
             The shard's name. An empty one gets the template's name.
         spire_id : Union[:class:`str`, None], optional
@@ -393,11 +393,13 @@ class Panel(
         return await self._request(method="GET", path="/api/shards/attention")
 
     async def purge_shard(self, shard_id: str) -> None:
-        """Remove a deleted shard for good, see :meth:`ShardModule.purge_shard`; the panel stops keeping its object.
+        """Remove a deleted shard for good, see :meth:`ShardModule.purge_shard`.
 
         |coro|
 
         Endpoint: ``POST /api/shards/{shard_id}/purge``
+
+        The panel stops keeping the shard's object.
 
         .. warning::
             On a panel updated from an older AMP version, the purge can leave the shard deleted rather than purged, see
@@ -414,13 +416,13 @@ class Panel(
         self._shards.pop(shard_id, None)
 
     async def delete_spire(self, spire_id: str, *, force: bool = False) -> None:
-        """Remove a spire from the panel, see :meth:`SpireModule.delete_spire`; the panel stops keeping its object.
+        """Remove a spire from the panel, see :meth:`SpireModule.delete_spire`.
 
         |coro|
 
         Endpoint: ``DELETE /api/spires/{spire_id}``
 
-        The panel stops keeping the objects of the shards that were on it too.
+        The panel stops keeping the spire's object and the objects of the shards that were on the spire.
 
         Parameters
         ----------

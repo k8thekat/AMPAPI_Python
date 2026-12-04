@@ -31,11 +31,16 @@ CubeCoders AMP 3 API wrapper in Python.
 ---
 
 - Pythonic API wrapper using `async` and `await`, built on `aiohttp`.
-- `Session` handles the login: it renews the token before it runs out, logs in again when AMP ends the session, waits out a short AMP outage the way the web panel does, and takes a recovery code when the account needs a second factor. Calls waiting on a login that fails all raise its error, rather than each trying again.
+- `Session` handles the login:
+  - It renews the token before it runs out.
+  - It logs in again when AMP ends the session.
+  - It waits out a short AMP outage the way the web panel does.
+  - It takes a recovery code when the account needs a second factor.
+  - Calls that wait on the same login share one attempt. When that login fails, every waiting call raises its error.
 - `Panel` groups every API area (accounts, analytics, audit, credentials, enrolments, networking, platform, shards, spires, tasks and templates) in one object.
 - Taking an invite needs no account yet: make a `Session` with any username, eg. `""`, and the password you want, then call `session.accept_invite(...)`. It logs in as the new account.
 - `Shard` and `Spire` objects carry the calls that act on them, eg. `await shard.start()`.
-- Typed replies: `TypedDict`s for most calls, and small objects for live data such as `ShardStatus`, `ConsoleLine` and `RunningTask`. The package ships `py.typed`.
+- Typed replies. Most calls return a `TypedDict`. Live data comes back as small objects, eg. `ShardStatus`, `ConsoleLine` and `RunningTask`. The package ships `py.typed`.
 - File downloads and uploads, including AMP's chunked upload for big files.
 - Every request and AMP's reply can be saved as redacted JSON files, see [Capturing replies](#capturing-replies).
 <!-- The hubs are set aside for now (#3-50.1).
@@ -230,7 +235,7 @@ except AMPAPIRequestError as error:
         print(error.status, error.code, error.message)
 ```
 
-A login that can't finish raises its own:
+A login that can't finish raises one of these errors:
 
 - `AMPAPILoginError` for a wrong username or password.
 - `AMPAPIPasskeyRequiredError` when the account needs a second factor. Send one of its recovery codes to `session.second_factor(code=...)`.

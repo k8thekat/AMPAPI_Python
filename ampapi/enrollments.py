@@ -129,7 +129,7 @@ class EnrollmentModule(Base):
             address and its public address covers machines on the panel's network and outside it. See
             :meth:`get_spire_enrollment_hosts`.
         entry_node : :class:`bool`, optional
-            If the machine joins as a public entry node rather than a spire or not, by default False.
+            If the machine joins as a public entry node (True) or as a spire (False), by default False.
         public_host : Union[:class:`str`, None], optional
             The entry node's public address, eg. ``"203.0.113.10"``, by default None. An entry node needs a public
             address. A standard enrolment ignores `public_host`.
@@ -242,8 +242,8 @@ class EnrollmentModule(Base):
         Returns
         -------
         :class:`BusExpandResponse`
-            How to reach the message bus now, and what became of the port's firewall rule. A firewall `outcome` other
-            than ``"Open"`` is information to act on, not a failed call.
+            How to reach the message bus now, and what became of the port's firewall rule. The call succeeds whatever
+            the firewall `outcome`. An `outcome` other than ``"Open"`` is information to act on.
 
             - ``"Open"``: AMP opened the port.
             - ``"NotManaged"``, ``"Pending"`` or ``"WriteFailed"``: AMP's docs name these outcomes without saying what

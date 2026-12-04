@@ -66,7 +66,7 @@ class PlatformModule(Base):
 
         Endpoint: ``POST /api/monitoring/platform-warnings/acknowledge``
 
-        An unknown `warning_id` is not an error; AMP answers with the warnings as they are.
+        AMP answers an unknown `warning_id` with the warnings as they are, without an error.
 
         Parameters
         ----------
@@ -89,13 +89,13 @@ class PlatformModule(Base):
 
     # As of AMP 3.0.2 the update's task still can't be read through the Tasks API (upstream U34).
     async def apply_panel_update(self) -> PanelUpdateResponse:
-        """Update the panel's AMP to the latest version on its stream; the panel restarts.
+        """Update the panel's AMP to the latest version on its stream.
 
         |coro|
 
         Endpoint: ``POST /api/updates/apply``
 
-        AMP tells every other spire to follow. Shards keep running.
+        The panel restarts. AMP tells every other spire to follow. Shards keep running.
 
         The reply's `taskId` can't be followed, as :meth:`TaskModule.get_task` answers 404 for the task before and after
         the restart. Watch :meth:`get_health_status` and :meth:`get_update_status` instead, as the web panel does.
@@ -214,7 +214,7 @@ class PlatformModule(Base):
 
         Endpoint: ``GET /api/support/message-bus-stats``
 
-        AMP measures the round trip on the call. With no connection to the bus AMP answers an empty shell, not an
+        AMP measures the round trip on the call. With no connection to the bus, AMP answers an empty shell without an
         error.
 
         Returns
@@ -247,7 +247,7 @@ class PlatformModule(Base):
 
         Endpoint: ``GET /api/monitoring/platform-warnings``
 
-        An offline spire isn't a platform warning; see :meth:`Panel.get_spire_roster` for offline spires. The warnings
+        An offline spire isn't a platform warning. See :meth:`Panel.get_spire_roster` for offline spires. The warnings
         cover the message bus running without credentials or its storage not answering, and an update that failed or
         was taken back.
 
@@ -318,7 +318,9 @@ class PlatformModule(Base):
         return await self._request(method="POST", path=f"/api/settings/actions/{action_id}")
 
     # TODO: Check the notices against a live capture; AMP's OpenAPI alone says each is an `ApiError` (#3-51.7, #3-56.2ak).
-    # Every save so far answered 204; the web panel shows each notice as a save error.
+    # Every save so far answered 204. The web panel shows each notice as a save error.
+    # Tried on AMP 3.0.2: `networking.exposePanel` turned off answered 204 with no body. A notice needs AMP's own HTTPS
+    # front, which Let's Encrypt can't give the test VMs.
     async def set_settings(self, values: SettingValues) -> list[CodedErrorResponse]:
         """Change one or more platform settings.
 
@@ -327,7 +329,7 @@ class PlatformModule(Base):
         Endpoint: ``POST /api/settings/values``
 
         A save whose changes stand but where something that follows from them couldn't be done answers with `notices`,
-        eg. ports 80 and 443 left open when the panel stops being exposed and AMP's own HTTPS can't be removed; a full
+        eg. ports 80 and 443 left open when the panel stops being exposed and AMP's own HTTPS can't be removed. A full
         save answers with nothing. A refused save changes nothing.
 
         A change to the security policy ends this spire's SFTP sessions for the accounts the new policy puts on hold.
@@ -336,14 +338,16 @@ class PlatformModule(Base):
         ----------
         values : :class:`SettingValues`
             Each setting's `SettingSpec.fieldName` to its new value, a string like the manifest's values,
-            eg. ``{"public-address.publicUrl": "https://amp.example.com"}``. A secret setting takes its value here
-            too; the manifest then shows the secret in `secretHasValue`, never its value. An empty value for a secret
-            keeps the stored value; :meth:`delete_setting_secret` clears the secret.
+            eg. ``{"public-address.publicUrl": "https://amp.example.com"}``.
+            - A secret setting takes its value here too. The manifest then shows the secret in `secretHasValue`,
+              never its value.
+            - An empty value for a secret keeps the stored value.
+            - :meth:`delete_setting_secret` clears the secret.
 
         Returns
         -------
         list[:class:`CodedErrorResponse`]
-            AMP's notices, each still to put right; empty for a save that went through whole.
+            AMP's notices, each still to put right. The list is empty for a save that went through whole.
 
         Raises
         ------

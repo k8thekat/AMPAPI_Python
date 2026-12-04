@@ -108,7 +108,7 @@ class VersionInfo(NamedTuple):
     Minor: int
     Revision: int
     releaseLevel: Literal["alpha", "beta", "pre-release", "release", "development"]
-    # Which alpha, beta or pre-release of this version it is, as `sys.version_info` counts them; 0 for a release.
+    # Which alpha, beta or pre-release of this version it is, as `sys.version_info` counts them. A release is 0.
     serial: int
 
 
