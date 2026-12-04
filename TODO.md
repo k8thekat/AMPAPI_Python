@@ -1,7 +1,7 @@
 # AMP API TODO
 
 A small todo list local to the project.
-Items carry a stable number (#3-N) for reference; `.local_data/plans/todo_index.md` tracks their type and status.
+Items carry a stable number (#3-N) for reference; `.local_data/plans/TODO_index.md` tracks their type and status.
 The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 work began as #47, now #3-47.
 
 

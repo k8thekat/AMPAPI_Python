@@ -7,8 +7,10 @@ Developer context for the AMP 3 (6.0.0 beta) branch. AMP 2 support stays on `Ref
 - `vm3` (`amp3-beta`) runs AMP `3.0.2` from the `preview` channel. AMP `3.0.0` was installed 2026-11-06 with
   `getamp3.sh -y` (rootless Podman, panel on `:8443`, no HTTPS), updated to `3.0.1` through the panel on
   2026-11-14 and to `3.0.2` on 2026-11-20 (#3-65). Its login is `[VM_AMP3]` in `local.ini`, its licence `[LICENSE] amp3`.
-- Later on 2026-11-20 AMP was wiped and installed fresh on `3.0.2` (#3-65s), on the same VM, address and Caddy. Its
-  spire ID, SFTP host key and shard IDs are new: the test shard "API Test MC" is `35313623-...`.
+- On 2026-11-26 vm3, vm4 and vm5 were deleted and rebuilt on `3.0.2` with `build_vm.py` and `join_spire.py` (#3-74),
+  on qcow2 v3 disks that give trimmed space back. Their addresses, spire IDs, SFTP host keys and shard IDs are new:
+  vm3's spire is `030ee4f9-...`, vm4's `f0cd9d1b-...`, vm5's `65d036e6-...`, and vm3's test shard "API Test MC"
+  (`minecraft-java`, left uninstalled) is `6ad84fd8-...`. Both panels hold the Steam Web API key from `[Steam] api_key`.
 - The licence is the "Beta Preview" grade, 50 Instances, valid to 2027-02-04. The preview build itself runs out
   2026-12-07 (`HealthStatusResponse.preview`).
 - HTTPS for passkeys (2026-11-06): Caddy on vm3 serves `https://amp3-beta.anime` with its own local CA
@@ -21,9 +23,9 @@ Developer context for the AMP 3 (6.0.0 beta) branch. AMP 2 support stays on `Ref
   `.scripts/amp3/build_vm.py` (#3-47.4), with HTTPS at `https://amp3-beta2.anime`. Its login is `[VM_AMP3_B]` in the
   worktree's `local.ini`. The same beta key activated there too (the query showed `usage: 1` first), so one key covers
   several installations. Each panel throttles sign-ins on its own, which is the main reason to have two.
-- `vm5` (`amp3-spire`, 192.168.4.235) is not a panel of its own: it joined vm4 as a second spire on 2026-11-07
-  (#3-47.15), for moving and cloning shards between spires. Its VM login is `[VM_AMP3_SPIRE]`; it serves vm4's panel
-  API too, with vm4's admin login.
+- `vm5` (`amp3-spire`) is not a panel of its own: it joined vm4 as a second spire on 2026-11-07 (#3-47.15), and again
+  when rebuilt (#3-74), for moving and cloning shards between spires. Its VM login is `[VM_AMP3_SPIRE]`; it serves
+  vm4's panel API too, with vm4's admin login.
 - A panel restarted once on its first licensing (`phase: "starting"`); a setting checked before it reads `ready` can
   look unapplied. Activating again after `DELETE /api/licence` (vm4, 2026-11-07) stayed `ready` with no restart.
 - Captures live in `_responses/<AMP version>/<kind>/` (gitignored), one file per call: the request (secrets redacted), status,
@@ -55,7 +57,7 @@ The worktree carries its own copies, all gitignored, so nothing reaches back int
       3.0.2's in `.local_data/amp3/openapi/` (#3-65n). It talks to no panel.
 - `.local_data/amp3/`: their private files (per-VM tokens, setup codes and Caddy root CAs, the passkey test state,
   the vetted `getamp3.sh`) and the upstream report drafts for CubeCoders (`upstream_issues/`).
-- `.local_data/plans/todo_index.md`: the AMP3 TODO index.
+- `.local_data/plans/TODO_index.md`: the AMP3 TODO index.
 - There is no OpenAPI document. `/openapi/v1.json` is 401 without a token and 404 with one, so the types come from
   captures plus the web panel's own JS (`main-*.js` and its `chunk-*.js`).
 
