@@ -287,13 +287,19 @@ The findings are `.local_data/plans/amp303/findings/` and `.local_data/plans/amp
 - `redact` blanks a password after a clear label in any string (#3-75a). `teeworlds` prints its rcon password to the
   console at start, and a console capture held it.
 - Seen live on 3.0.4, and in the docs:
-    - A role with members deletes, and its members lose it, though the release note says otherwise. Only the logged in
+    - A role with members deletes, and its members lose it, as the release note says. Only the logged in
       user's own role is refused (409 `access.error.cannotDeleteOwnRole`).
     - A running shard updated in place starts again by itself.
     - A port block (`range` over 1) is checked, claimed and published whole.
 - Upstream on 3.0.4 (`upstream_recheck_304.md`): FIXED 10 (new: U11, U25, U35, U39, U43 for whole addresses),
-  STILL SEEN 23 (eg. U4, U15, U34), CHANGED 6, UNTESTED 4. New, with no draft yet (#3-75.3): Purge all leaves the
-  shard's stopped container, and a datastore move within one spire keeps its source copy (AMP logs that on purpose).
+  STILL SEEN 23 (eg. U4, U15, U34), CHANGED 6, UNTESTED 4.
+    - U36, rechecked after with Kat's leave (#3-75.4): an import whose only item fails now ends at once
+      (`finishedWithFailures`). A single unreadable file still fails the whole server with a generic message.
+    - New drafts: U45, Purge all leaves the shard's stopped container (#3-75.3), and U46, the firewall advisory names
+      AMP's own `inet amp3pn` table (#3-72.5). The advisory staying after the table is gone is left out until it's seen
+      again (Kat).
+    - A datastore move within one spire keeps its source copy, which AMP logs on purpose. It's a question for
+      CubeCoders' Discord (`.local_data/amp3/upstream_issues/discord_amp304_datastore_move.md`).
 
 ## Code analysis groups E, F and H, and settings objects (#3-51.10, #3-51.11)
 

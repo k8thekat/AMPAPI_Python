@@ -21,7 +21,7 @@ The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 w
 - (#3-70) Publish the 6.0.0 betas to PyPI as pre-releases from AMP3-beta, then 6.0.0 when AMP 3 is out (steps in NOTES.md, "Releases").
 - (#3-72) Recheck the upstream reports and capture AMP's replies on the next AMP 3 release. *DONE* on AMP 3.0.4 (#3-75): the types follow 3.0.4, the private network calls are in.
 - (#3-76) Moved onto neko_devkit v0.4.0. When AMP3-beta joins `developer`, `CHANGELOG.md` needs a `# Version -` header before the workflow's first run.
-- (#3-75) Draft the 3.0.4 upstream reports Kat picks (#3-75.2 to #3-75.5), and rerun U36 on 3.0.4 (#3-75.4).
+- (#3-75) Draft the 3.0.4 upstream reports Kat picks (#3-75.2 to #3-75.5), and rerun U36 on 3.0.4 (#3-75.4). *DONE*: U45, U46, U36's 3.0.4 status, and a Discord question on the datastore move.
 - (#3-75) `redact` blanks any field named `key`, eg. `HTTPSCheck.key`, and keeps a public IP under keys it doesn't treat as an address, eg. `params.expected`.
 
 ## README.md and samples/
