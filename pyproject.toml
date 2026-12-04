@@ -7,11 +7,17 @@ authors = [
 readme = { file = "README.md", content-type = "text/markdown" }
 description = "A Python wrapper for the AMP API by CubeCoders"
 requires-python = ">=3.12.0"
-license = { file = "LICENSE" }
+# license = { file = "LICENSE" }
+# setuptools deprecated the table form, the build warning names 2027-02-18 as its cutoff.
+license = "GPL-3.0-or-later"
+# TODO: Add "LICENSE-dpy" if the discord.py Sphinx extensions return with `docs/` (#3-52.1o).
+# Listing a file that isn't there fails the build.
+license-files = ["LICENSE"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    # The License classifier can't sit beside the string form of `license`.
+    # "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -123,7 +129,7 @@ ampapi = ["py.typed"]
 version = { attr = "ampapi.__version__" }
 
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [dependency-groups]
