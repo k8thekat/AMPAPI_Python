@@ -6,7 +6,7 @@ Developer context for the AMP 3 (6.0.0 beta) branch. AMP 2 support stays on `Ref
 
 - `vm3` (`amp3-beta`) runs AMP `3.0.2` from the `preview` channel. AMP `3.0.0` was installed 2026-11-06 with
   `getamp3.sh -y` (rootless Podman, panel on `:8443`, no HTTPS), updated to `3.0.1` through the panel on
-  2026-11-14 and to `3.0.2` on 2026-11-20 (#3-65). Its login is `[VM_AMP3]` in `local.ini`, its licence `[LICENSE] amp3`.
+  2026-11-14 and to `3.0.2` on 2026-11-20 (#3-65). Its login is `[VM_AMP3]` in `.local.ini`, its licence `[LICENSE] amp3`.
 - On 2026-11-26 vm3, vm4 and vm5 were deleted and rebuilt on `3.0.2` with `build_vm.py` and `join_spire.py` (#3-74),
   on qcow2 v3 disks that give trimmed space back. Their addresses, spire IDs, SFTP host keys and shard IDs are new:
   vm3's spire is `030ee4f9-...`, vm4's `f0cd9d1b-...`, vm5's `65d036e6-...`, and vm3's test shard "API Test MC"
@@ -21,14 +21,14 @@ Developer context for the AMP 3 (6.0.0 beta) branch. AMP 2 support stays on `Ref
   (`/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` on vm3) before it will use passkeys there.
 - `vm4` (`amp3-beta2`) is a second AMP3 panel for running tests in parallel, built the same way by
   `.scripts/amp3/build_vm.py` (#3-47.4), with HTTPS at `https://amp3-beta2.anime`. Its login is `[VM_AMP3_B]` in the
-  worktree's `local.ini`. The same beta key activated there too (the query showed `usage: 1` first), so one key covers
+  worktree's `.local.ini`. The same beta key activated there too (the query showed `usage: 1` first), so one key covers
   several installations. Each panel throttles sign-ins on its own, which is the main reason to have two.
 - `vm5` (`amp3-spire`) is not a panel of its own: it joined vm4 as a second spire on 2026-11-07 (#3-47.15), and again
   when rebuilt (#3-74), for moving and cloning shards between spires. Its VM login is `[VM_AMP3_SPIRE]`; it serves
   vm4's panel API too, with vm4's admin login.
 - A panel restarted once on its first licensing (`phase: "starting"`); a setting checked before it reads `ready` can
   look unapplied. Activating again after `DELETE /api/licence` (vm4, 2026-11-07) stayed `ready` with no restart.
-- Captures live in `_responses/<AMP version>/<kind>/` (gitignored), one file per call: the request (secrets redacted), status,
+- Captures live in `.responses/<AMP version>/<kind>/` (gitignored), one file per call: the request (secrets redacted), status,
   kept headers and body.
 
 ## Tooling in this worktree
@@ -42,7 +42,7 @@ length, and some `agentVersion` values carry a "version lost to a scrub" marker.
 
 The worktree carries its own copies, all gitignored, so nothing reaches back into the Refactor checkout:
 - `.venv`: the main venv's packages (aiohttp, ruff, pyright, sphinx, pytest, ...) plus `cryptography`.
-- `local.ini`: a copy of the main one, with `[VM_AMP3]` and `[VM_AMP3_B]`. The two now differ, so AMP3 logins live here.
+- `.local.ini`: a copy of the main one, with `[VM_AMP3]` and `[VM_AMP3_B]`. The two now differ, so AMP3 logins live here.
 - `.scripts/vms.py`: a copy. The landing check is the shared `~/.claude/hooks/land_check.py`, set up by
   `[tool.land_check]` in `pyproject.toml`, as in the Refactor checkout. The `vms.py` copy lists only the AMP3 VMs (vm3, vm4, vm5) and
   keeps only the VM lifecycle (status, start, stop, create, remove, refresh-urls); its AMP2 steps are gone (Kat), so
@@ -380,7 +380,7 @@ Seen live on 2026-11-09, vm5 against vm4 (`.local_data/plans/spire_lifecycle/fin
   AMP 3 release exists to install (the installer has no version option, the apt preview suite holds only 3.0.0), so
   the success reply is unseen.
 - A panel update from 3.0.0 to 3.0.1 was watched on vm3 on 2026-11-14, polled every 2 seconds
-  (`_responses/3.0.0/platform_writes/update_301_vm3/`):
+  (`.responses/3.0.0/platform_writes/update_301_vm3/`):
     - `POST /api/updates/apply` answers 200 `{"taskId": ...}`, the same reply vm4's update gave.
     - The panel answers nothing for about 8 seconds. Health reads `starting` on the new version 13 seconds after the
       call, and `ready` 23 seconds after the call.
@@ -481,7 +481,7 @@ Tested 2026-11-06 with a software authenticator (`.scripts/amp3/passkey_check.py
   AMP 3.0.0 answered 400 to an answer with no `response.transports`, and the web panel never sends one, so `[]` had to
   be added (upstream report 01). AMP 3.0.1 accepts the answer with or without the key (vm3, 2026-11-19, a new key for
   each; AMP refuses the same key twice with 400 `passkeys.error.registrationRejected`). Captures beside each other in
-  `_responses/3.0.0/auth/` and `_responses/3.0.1/auth/`.
+  `.responses/3.0.0/auth/` and `.responses/3.0.1/auth/`.
 - Sign in: `POST /api/auth/passkey/begin` then `POST /api/auth/passkey/complete {flowId, response, rememberMe}`
   gives a normal `{token, expiration}`. `POST /api/auth/passkey/reauth {flowId, response}` (204) proves a session like
   a password `reauth`. `POST /api/auth/passkey/abandon {flowId}` (204) ends a flow.

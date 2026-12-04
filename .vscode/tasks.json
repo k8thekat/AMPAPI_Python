@@ -4,9 +4,8 @@
         {
             "label": "Docstring: Add/Update Attributes (current class)",
             "type": "shell",
-            "command": "python3",
+            "command": "${workspaceFolder}/.venv/bin/neko-docstring-attrs",
             "args": [
-                "${workspaceFolder}/numpy_template/docstring_attrs.py",
                 "${file}",
                 "--line",
                 "${lineNumber}",
@@ -22,9 +21,8 @@
         {
             "label": "Docstring: Preview Attributes diff (current class)",
             "type": "shell",
-            "command": "python3",
+            "command": "${workspaceFolder}/.venv/bin/neko-docstring-attrs",
             "args": [
-                "${workspaceFolder}/numpy_template/docstring_attrs.py",
                 "${file}",
                 "--line",
                 "${lineNumber}"
@@ -35,6 +33,54 @@
                 "focus": true
             },
             "problemMatcher": []
+        },
+        {
+            "label": "Docstring: Check Parameters (current file)",
+            "type": "shell",
+            "command": "${workspaceFolder}/.venv/bin/neko-docstring-check",
+            "args": [
+                "${file}"
+            ],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "focus": false
+            },
+            "problemMatcher": {
+                "owner": "neko-docstring-check",
+                "fileLocation": ["autoDetect", "${workspaceFolder}"],
+                "severity": "warning",
+                "pattern": {
+                    "regexp": "^(.+?):(\\d+): (.+)$",
+                    "file": 1,
+                    "line": 2,
+                    "message": 3
+                }
+            }
+        },
+        {
+            "label": "Docstring: Check Parameters (workspace)",
+            "type": "shell",
+            "command": "${workspaceFolder}/.venv/bin/neko-docstring-check",
+            "args": [
+                "${workspaceFolder}"
+            ],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "focus": false
+            },
+            "problemMatcher": {
+                "owner": "neko-docstring-check",
+                "fileLocation": ["autoDetect", "${workspaceFolder}"],
+                "severity": "warning",
+                "pattern": {
+                    "regexp": "^(.+?):(\\d+): (.+)$",
+                    "file": 1,
+                    "line": 2,
+                    "message": 3
+                }
+            }
         }
     ]
 }

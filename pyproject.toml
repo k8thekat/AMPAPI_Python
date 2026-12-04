@@ -47,12 +47,16 @@ line-length = 140
 # exclude = ["docs/extensions/*.py", "unit_test.py", ".github/workflows/scripts/*.py"]
 # TODO: Put `docs/extensions/*.py` and `unit_test.py` back in the list if they return to this branch (#3-52.1o).
 # Neither exists on AMP3-beta yet.
-exclude = [".github/workflows/scripts/*.py"]
+# exclude = [".github/workflows/scripts/*.py"]
+# neko_devkit's `neko-changelog` replaced the workflow scripts, so nothing is left to exclude.
 # A file named on the command line (as the editor and check_code pass them) is excluded too.
 force-exclude = true
 
 [tool.ruff.lint]
 select = ["ALL"]
+# The numpy convention turns these off. D107 keeps the `# noqa: D107` lines working, D413 keeps the blank line
+# before the closing quotes, and D417 is the only rule that catches a parameter left out.
+extend-select = ["D107", "D413", "D417"]
 ignore = [
     "ANN401",
     "D101", # Public class without docstring...
@@ -94,6 +98,9 @@ ignore = [
     "FURB122", # Keep `for ... file.write()` loops instead of `file.writelines()`.
 ]
 
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
 [tool.ruff.lint.isort]
 split-on-trailing-comma = false
 combine-as-imports = true
@@ -113,7 +120,7 @@ typeCheckingMode = "strict"
 pythonVersion = "3.12"
 # TODO: Take `ampapi/hubs.py` back out of the exclude list when the hubs come back (#3-50.1).
 # Nothing imports it while they're set aside, and it's mid rework.
-exclude = ["logs/**", "**/.venv/**", "**/.vscode-server/", "/usr/*", "**/node_modules", "**/__pycache__", "**/.*", "ampapi/hubs.py"]
+exclude = [".logs/**", "**/.venv/**", "**/.vscode-server/", "/usr/*", "**/node_modules", "**/__pycache__", "**/.*", "ampapi/hubs.py"]
 include = ["ampapi"]
 useLibraryCodeForTypes = true
 reportIncompatibleMethodOverride = false
@@ -134,8 +141,11 @@ build-backend = "setuptools.build_meta"
 
 [dependency-groups]
 dev = [
-    "asqlite>=2.0.0",
+    "neko-devkit",
 ]
+
+[tool.uv.sources]
+neko-devkit = { git = "ssh://git@github.com/k8thekat/neko_devkit.git", rev = "v0.4.0" }
 
 [tool.check_code]
 # unit_test.py is a test file that calls a live AMP server, so pyright skips it as Ruff does.
