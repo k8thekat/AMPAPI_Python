@@ -482,8 +482,8 @@ class AccountModule(Base):
 
         Endpoint: ``DELETE /api/roles/{role_id}``
 
-        .. warning::
-            AMP deletes a role that users still hold, and their `roleIds` keep the dead ID.
+        AMP takes the role off each member's `roleIds`, and each member loses the role's permissions. A role's
+        `RoleResponse.memberCount` says how many users that is.
 
         Parameters
         ----------
@@ -493,10 +493,11 @@ class AccountModule(Base):
         Raises
         ------
         AMPAPIRequestError
+            **400** - If AMP rejects the deletion while it saves the change, which AMP's docs call "the role store
+            rejected the deletion", from AMP's docs and not seen live.\n
             **403** - If the role carries a permission the logged in user doesn't hold, from AMP's docs and not seen live.\n
             **404** - If there's no role with that ID.\n
-            **409** - If deleting the role would take permissions away from the logged in user, from AMP's docs and not
-            seen live.
+            **409** - If the logged in user is a member of the role `access.error.cannotDeleteOwnRole`.
 
         """
         await self._request(method="DELETE", path=f"/api/roles/{role_id}")

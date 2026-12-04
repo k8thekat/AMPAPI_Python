@@ -52,6 +52,7 @@ if TYPE_CHECKING:
         GatewayPreflightResponse,
         GatewayResponse,
         PortProtocol,
+        PrivateNetworkResponse,
         PublicationResponse,
         ScheduleCatalogResponse,
         ScheduleDefinition,
@@ -769,6 +770,14 @@ class Shard:
         """
         return await self._module.import_shard_config(shard_id=self.id, path=path, content=content)
 
+    async def join_private_network(self, network_id: str) -> PrivateNetworkResponse:
+        """Add this shard to a private network, see :meth:`NetworkModule.add_private_network_member`.
+
+        |coro|
+
+        """
+        return await self._module.add_private_network_member(network_id=network_id, shard_id=self.id)
+
     async def kill(self) -> None:
         """Kill this shard's game at once, see :meth:`ShardModule.kill_shard`.
 
@@ -776,6 +785,14 @@ class Shard:
 
         """
         await self._module.kill_shard(shard_id=self.id)
+
+    async def leave_private_network(self, network_id: str) -> None:
+        """Take this shard out of a private network, see :meth:`NetworkModule.remove_private_network_member`.
+
+        |coro|
+
+        """
+        await self._module.remove_private_network_member(network_id=network_id, shard_id=self.id)
 
     async def migrate_to_spire(
         self,
@@ -1092,13 +1109,13 @@ class Shard:
         self._update_data(data=result)
         return result
 
-    async def update(self) -> ShardUpdateResponse:
+    async def update(self, *, then_start: bool = False) -> ShardUpdateResponse:
         """Install or update this shard's game, see :meth:`ShardModule.update_shard`.
 
         |coro|
 
         """
-        return await self._module.update_shard(shard_id=self.id)
+        return await self._module.update_shard(shard_id=self.id, then_start=then_start)
 
     async def update_infra(self, settings: ShardInfraSettings) -> ShardInfraSaveResult:
         """Save the changes recorded on `settings` to this shard's infra, see :meth:`ShardModule.update_shard_infra`.
@@ -1567,8 +1584,10 @@ class ShardModule(Base):
         Raises
         ------
         AMPAPIRequestError
+            **400** - If the snapshot's zip is missing, from AMP's docs and not seen live.\n
+            **400** - If the snapshot's zip is on a datastore that is missing `snapshots.error.archiveUnavailable`. See
+            `Snapshot.archive_unavailable`.\n
             **404** - If there's no snapshot with that ID, from AMP's docs and not seen live.\n
-            **404** - If the snapshot's zip is missing, from AMP's docs and not seen live.\n
             **409** - If the snapshot is stored on another spire, from AMP's docs and not seen live.
 
         """
@@ -1832,6 +1851,9 @@ class ShardModule(Base):
         Raises
         ------
         AMPAPIRequestError
+            **400** - If the snapshot's zip is missing, from AMP's docs and not seen live.\n
+            **400** - If the snapshot's zip is on a datastore that is missing `snapshots.error.archiveUnavailable`. See
+            `Snapshot.archive_unavailable`.\n
             **409** - If the snapshot is stored on another spire, from AMP's docs and not seen live.
 
         """
@@ -2881,6 +2903,11 @@ class ShardModule(Base):
 
         AMP answers before the game is back, so follow the restart with :meth:`get_shard_state`.
 
+        - A container shard's game restarts inside the container. The spire stops the shard and launches it again
+          instead when the shard's private networks, gateway or container mode changed since the run started. The
+          restart then applies the change.
+        - The spire launches the shard again too when the shard's agent is older than the agent version the spire
+          launches now, see :meth:`get_shard_agent`. The restart then brings the newer agent.
         - The restart waits for the ports the game's old run held to be free before it starts the game again.
         - While it waits, the shard's `ShardStatus.status` reads `ShardState.starting`, and its
           `ShardStatus.status_code` reads ``"agent.msg.portReleaseWaiting"``.
@@ -3238,12 +3265,15 @@ class ShardModule(Base):
             Each port's `ref` to its new number, eg. ``{"RemoteAdminPort": 25576}``.
             - A port left out stays as it is.
             - The new numbers take effect when the shard next starts.
+            - A port with a `range` over 1 moves as a block, and the new number is the block's first port.
 
         Raises
         ------
         AMPAPIRequestError
-            **400** - If a port is outside the spire's range.\n
-            **400** - If a port clashes with another shard's port on the same spire.
+            **400** - If a port is outside the spire's range `shards.error.portOutOfPool`. For a block, the error's
+            `params` name the first port outside the range as `port`.\n
+            **400** - If a new number is taken on the same spire `shards.error.portConflict`, eg. by another of the
+            shard's ports.
 
         """
         await self._request(method="PUT", path=f"/api/shards/{shard_id}/ports", data={**ports})
@@ -3585,20 +3615,24 @@ class ShardModule(Base):
         """
         return await self._request(method="POST", path=f"/api/shards/{shard_id}/unsuspend", data={})
 
-    async def update_shard(self, shard_id: str) -> ShardUpdateResponse:
+    async def update_shard(self, shard_id: str, *, then_start: bool = False) -> ShardUpdateResponse:
         """Install or update a shard's game, from its template's update steps.
 
         |coro|
 
         Endpoint: ``POST /api/shards/{shard_id}/update``
 
-        A running shard is stopped for the update and left stopped. :meth:`abort_shard_update` aborts an update, and so
-        does :meth:`stop_shard`.
+        AMP always starts a running shard again once its update is done, as the update stops the shard first. A stopped
+        shard stays stopped after its update, unless `then_start` is True. :meth:`abort_shard_update` aborts an update,
+        and so does :meth:`stop_shard`.
 
         Parameters
         ----------
         shard_id : :class:`str`
             The shard's ID.
+        then_start : :class:`bool`, optional
+            If AMP starts a stopped shard once the update has finished successfully or not, by default False.
+            - The start runs the same checks as :meth:`start_shard`.
 
         Returns
         -------
@@ -3609,12 +3643,14 @@ class ShardModule(Base):
         Raises
         ------
         AMPAPIRequestError
+            **403** - If `then_start` is `True` and the logged in user can't start the shard, from AMP's docs and not
+            seen live.\n
             **409** - If an update is already running.\n
             **409** - If the download needs a Steam login the shard doesn't have `shards.error.steamLoginRequired`.
             See :meth:`set_shard_credential`. The code is known only from the web panel's source.
 
         """
-        return await self._request(method="POST", path=f"/api/shards/{shard_id}/update")
+        return await self._request(method="POST", path=f"/api/shards/{shard_id}/update", parameters={"thenStart": then_start})
 
     async def update_shard_infra(self, shard_id: str, settings: ShardInfraSettings) -> ShardInfraSaveResult:
         """Save the changes recorded on `settings` to a shard's infra, leaving the rest as AMP holds them.

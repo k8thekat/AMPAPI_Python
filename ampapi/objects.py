@@ -752,7 +752,7 @@ class ShardInfraSettings(AMPSettings):
     - An image that isn't built for AMP, eg. ``"docker.io/library/debian:trixie-slim"``, fails to start."""
     allow_lan_access: bool = UNSET
     """If the shard's container can reach the spire's local network or not, `False` by default.
-    - With it off, a Podman container on a Linux spire reaches only the internet, AMP's bus and the spire's DNS
+    - With it off, a container on a Linux spire reaches only the internet, AMP's bus and the spire's DNS
       resolvers. AMP refuses the private, carrier-grade NAT and link-local address ranges, and the spire's own IPv6
       networks.
     - With it on, the container can reach the other machines on the spire's local network, eg. for a game that needs a
@@ -1091,6 +1091,14 @@ class Snapshot(AMPObject):
     skipped_files: list[str]
     skipped_count: int
     archive_missing: bool
+    """If the snapshot's zip is gone from a datastore that is there or not.
+    - A datastore that isn't there sets `archive_unavailable` instead."""
+    archive_unavailable: bool
+    """If the datastore the snapshot's zip was written to isn't there on the shard's spire or not.
+    - A datastore whose folder is gone, eg. on a disk that isn't mounted, isn't there.
+    - After a move to another spire, a snapshot left on the old spire's datastore isn't there either.
+    - The snapshot can't be restored or downloaded until the datastore's folder is back on the spire. AMP then
+      sets `archive_unavailable` back to `False` by itself."""
     created_at: str
     created_by_user_id: str
     size_mb: int

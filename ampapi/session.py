@@ -82,6 +82,17 @@ SECRET_KEYS = re.compile(
 # A game's device sign-in code, wherever it sits in a string: a hytale update put "Authorization code: <code>" in its
 # running task's `message`, and the sign-in URL carries it as `user_code=`.
 SIGN_IN_CODES = re.compile(r"(user_code=|Authorization code: )[A-Za-z0-9-]+", re.IGNORECASE)
+# A password after a clear label, wherever it sits in a string: teeworlds prints "rcon password: '<password>'" to its
+# console at start. A quoted password is blanked up to its closing quote, spaces included. A bare password is blanked
+# up to a space, `&`, `;` or `,`, so the rest of a query string or a list stays.
+# A template names its settings and patterns there instead, eg. `+set rcon_password {{$RemoteAdminPassword}}`,
+# `password=$PASSWORD` or `Password=.*`. We keep a value opening with `{{`, `$`, `%`, a space or a pattern character,
+# and an escaped `\"\"`.
+CONSOLE_PASSWORDS = re.compile(
+    r"(?P<label>\brcon[ _]password: *|\brcon_password +|(?<![A-Za-z])password(?:: *(?=['\"])| *= *))"
+    r"(?:(?P<quote>['\"])(?!<redacted>|\{\{|[$%.(\[*?\s])[^'\"\\]+(?=(?P=quote))|(?!<redacted>|\{\{|[$%.(\[*?])[^'\"\s\\&;,]+)",
+    re.IGNORECASE,
+)
 # Any IPv4 address in a string value. Only the global ones are blanked, and only under keys that name an address,
 # as four-part version strings (`minAMPVersion`, `agentVersion`) look just like global IPs.
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -111,8 +122,15 @@ def redact(value: Any, key: str = "") -> Any:
 
     A string under a secret-looking key (a token, password, key, secret, recovery code, download ticket, or the
     `Authorization` header) becomes ``"<redacted str len=N>"``. A game's sign-in code is blanked wherever it sits in a
-    string. A public IP under a key such as `host`, `address` or `url` becomes ``"<public ip>"``.
-    Private addresses are left as they are. Running `redact` again over a redacted copy changes nothing.
+    string. A public IP under a key such as `host`, `address` or `url` becomes ``"<public ip>"``. Private addresses are
+    left as they are. Running `redact` again over a redacted copy changes nothing.
+
+    A password after one of these labels is blanked wherever it sits in a string, and the label stays:
+
+    - ``"rcon password:"``, eg. ``"rcon password: '<redacted>'"``.
+    - ``"rcon_password "``.
+    - ``"password="``.
+    - ``"password:"`` before a quoted password.
 
     .. versionadded:: 6.0.0
 
@@ -143,6 +161,7 @@ def redact(value: Any, key: str = "") -> Any:
     if key.lower() == "code" and value and is_dotted_key(value=value) is False and value.lstrip("-").isdigit() is False:
         return f"<redacted str len={len(value)}>"
     value = SIGN_IN_CODES.sub(r"\1<redacted>", value)
+    value = CONSOLE_PASSWORDS.sub(r"\g<label>\g<quote><redacted>", value)
     if ADDRESS_KEYS.search(key):
         return IPV4.sub(_blank_public_ip, value)
     return value
@@ -1034,7 +1053,7 @@ class Session:
                 await self._session.close()
                 self._session = None
 
-    async def get_capabilities(self) -> CapabilitiesResponse:
+    async def get_capabilities(self, origin: Optional[str] = None) -> CapabilitiesResponse:
         """Get which login methods the panel offers, such as passkeys.
 
         |coro|
@@ -1043,13 +1062,21 @@ class Session:
 
         This call needs no login.
 
+        Parameters
+        ----------
+        origin : Union[:class:`str`, None], optional
+            The origin to judge the passkey status for, eg. ``"https://amp.example.com"``, by default None.
+            - Without it, AMP judges from the scheme and host the request arrived with. Behind a proxy AMP doesn't
+              trust, those are the proxy's.
+
         Returns
         -------
         :class:`CapabilitiesResponse`
             The panel's passkey status and policy.
 
         """
-        return await self._request(method="GET", path="/api/auth/capabilities", use_token=False)
+        parameters: Optional[dict[str, str]] = {"origin": origin} if origin is not None else None
+        return await self._request(method="GET", path="/api/auth/capabilities", parameters=parameters, use_token=False)
 
     async def get_hub_token(self) -> HubTokenResponse:
         """Get a short lived token for AMP's SignalR hub, which is where live events come from.

@@ -265,6 +265,36 @@ latest AMP, so a field AMP 3.0.2 added is typed as always sent, and a 3.0.1 pane
   the image it pulled, so one holding a broken build needs a `podman pull` as AMP's `amp` user. `allow_lan_access`'s
   docs say what the refusal is.
 
+## AMP 3.0.3 and 3.0.4 "Neptune" (#3-72, #3-75)
+
+The findings are `.local_data/plans/amp303/findings/` and `.local_data/plans/amp304/findings/` (`captures_304.md`,
+`upstream_recheck_304.md`). The library follows AMP 3.0.4. The type check over every capture is now
+`.scripts/amp3/check_types.py <version>` (#3-72.6), run after each update.
+- Breaking while 6.0.0 is a beta (Kat's picks #3-72.2 to #3-72.4), told here as this branch has no
+  `docs/upgrading.rst`:
+    - `get_spire_port_claims` and `Spire.get_port_claims` return a `PortClaimsResponse` (`claims`, `freePorts`), where
+      they returned a list. The reply has been that shape since AMP 3.0.2. `PortClaimResponse.holderName` is `Optional`, and `service`
+      is new.
+    - `SpireEnrollmentResponse.entryNodeBlockedPort` (`Optional[int]`) is now AMP's `entryNodePortBlocked`, a
+      `CodedErrorResponse` or `None`.
+    - `FirewallStatus.advisories` holds `NetworkAdvisory` dicts (`code`, `params`), where it held strings.
+    - `SpireExpiredPurgeResponse` is renamed `DeletedShardPurgeResponse`, shared with `purge_spire_deleted_shards`.
+    - `HTTPSCheck.state` is AMP's name for the state (eg. `"Done"`), read with `HTTPSCheckState`, where it was a number.
+    - `update_shard` always sends `thenStart`, `false` by default.
+- New: the private network calls on `NetworkModule` with `Shard.join_private_network` / `leave_private_network`
+  (#3-72.1), the spire's backup place and `purge_spire_deleted_shards` (AMP 3.0.4), `update_shard(then_start=...)`,
+  `get_capabilities(origin=...)`.
+- `redact` blanks a password after a clear label in any string (#3-75a). `teeworlds` prints its rcon password to the
+  console at start, and a console capture held it.
+- Seen live on 3.0.4, and in the docs:
+    - A role with members deletes, and its members lose it, though the release note says otherwise. Only the logged in
+      user's own role is refused (409 `access.error.cannotDeleteOwnRole`).
+    - A running shard updated in place starts again by itself.
+    - A port block (`range` over 1) is checked, claimed and published whole.
+- Upstream on 3.0.4 (`upstream_recheck_304.md`): FIXED 10 (new: U11, U25, U35, U39, U43 for whole addresses),
+  STILL SEEN 23 (eg. U4, U15, U34), CHANGED 6, UNTESTED 4. New, with no draft yet (#3-75.3): Purge all leaves the
+  shard's stopped container, and a datastore move within one spire keeps its source copy (AMP logs that on purpose).
+
 ## Code analysis groups E, F and H, and settings objects (#3-51.10, #3-51.11)
 
 - Breaking while 6.0.0 is a beta, told here as this branch has no `docs/upgrading.rst`:

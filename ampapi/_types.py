@@ -63,6 +63,7 @@ __all__: tuple[str, ...] = (
     "AuditTreeNode",
     "AuditTreeResponse",
     "AuditUserCount",
+    "BackupPlaceResponse",
     "BrandingResponse",
     "BusExpandResponse",
     "BusFirewallOutcome",
@@ -76,6 +77,7 @@ __all__: tuple[str, ...] = (
     "DatastoreRequest",
     "DatastoreResponse",
     "DatastoreUsage",
+    "DeletedShardPurgeResponse",
     "DeletedUserResponse",
     "DiagnosticsResponse",
     "DownloadTicketResponse",
@@ -85,9 +87,11 @@ __all__: tuple[str, ...] = (
     "FileVerb",
     "FirewallGatewayRoute",
     "FirewallGatewayRouteKey",
+    "FirewallPrivateNetworkStatus",
     "FirewallRejectedGatewayRoute",
     "FirewallRejectedInterface",
     "FirewallRejectedPeer",
+    "FirewallRejectedPrivateNetworkEntry",
     "FirewallRejectedRule",
     "FirewallResponse",
     "FirewallRule",
@@ -108,6 +112,7 @@ __all__: tuple[str, ...] = (
     "HTTPSSetupStatusResponse",
     "HTTPSStateResponse",
     "HealthStatusResponse",
+    "HiddenDeletedShards",
     "HubTokenResponse",
     "InviteAcceptRequest",
     "InviteAcceptedResponse",
@@ -127,6 +132,7 @@ __all__: tuple[str, ...] = (
     "MessageBusStatsResponse",
     "MessageErrorResponse",
     "MonitoringThresholdsResponse",
+    "NetworkAdvisory",
     "NetworkProbe",
     "PanelUpdateResponse",
     "PasskeyFlowResponse",
@@ -141,11 +147,17 @@ __all__: tuple[str, ...] = (
     "PermissionNode",
     "PermissionsResponse",
     "PlatformWarningResponse",
+    "PortClaimFreePorts",
     "PortClaimResponse",
+    "PortClaimsResponse",
     "PortProtocol",
     "PreviewStatus",
     "PreviewUpdate",
     "Principal",
+    "PrivateNetworkMember",
+    "PrivateNetworkPath",
+    "PrivateNetworkResponse",
+    "PrivateNetworkSpireStatus",
     "ProblemDetailsResponse",
     "ProfileRequest",
     "ProfileResponse",
@@ -247,7 +259,6 @@ __all__: tuple[str, ...] = (
     "SpireEnrollmentRequest",
     "SpireEnrollmentResponse",
     "SpireEnrollmentRevokeRequest",
-    "SpireExpiredPurgeResponse",
     "SpireIPAddress",
     "SpireIPOptionResponse",
     "SpireImportBlockedItem",
@@ -881,11 +892,21 @@ class AuditUserCount(TypedDict):
     count: int
 
 
+class BackupPlaceResponse(TypedDict):
+    """``GET /api/spires/{id}/backup-place``, where a spire stores new backups. Setting the place answers with the place as saved."""
+
+    datastoreId: Optional[str]
+    """The datastore that holds new backups, `None` to store each shard's backups on the shard's own datastore."""
+
+
 class BrandingResponse(TypedDict):
     """``GET /api/branding``, the names and logo the login page shows."""
 
     productName: str
     "Empty for AMP's own."
+    loginHeading: str
+    """The login page's heading.
+    - Empty for the web panel's own heading, in the visitor's language."""
     loginWelcomeText: str
     logoUrl: str
     defaultTheme: str
@@ -1037,6 +1058,13 @@ class DatastoreUsage(TypedDict):
     """Why the spire's system agent refuses the datastore, as a code, `None` while the agent doesn't refuse it."""
 
 
+class DeletedShardPurgeResponse(TypedDict):
+    """A purge of deleted shards, from ``POST /api/spires/{id}/purge-expired-shards`` and ``.../purge-deleted-shards``."""
+
+    purging: int
+    "How many shards the spire started purging, 0 when there's no shard to purge."
+
+
 class DeletedUserResponse(TypedDict):
     """``DELETE /api/users/{id}``, which answers 200 with a body where other deletes answer 204."""
 
@@ -1162,6 +1190,28 @@ class FirewallGatewayRouteKey(TypedDict):
     publicPort: int
 
 
+class FirewallPrivateNetworkStatus(TypedDict):
+    """The private networks as AMP's system agent last applied them on this spire, from `FirewallStatus.privateNetworks`.
+
+    See `NetworkModule.create_private_network`.
+    """
+
+    hubPublicKey: str
+    "The WireGuard public key of this spire's private network hub."
+    hubListenPort: int
+    """The UDP port the hub listens on, eg. 41821.
+    - `SpireModule.get_spire_port_claims` lists the port with the `service` ``"PrivateNetworkHub"``."""
+    membersApplied: int
+    "How many of this spire's member shards the agent has put on their networks."
+    hubPeersApplied: list[str]
+    "The WireGuard public keys of the hub's peers, eg. the other spire's hub in a network across two spires."
+    routesApplied: int
+    routedAddresses: list[str]
+    """The member addresses on other spires this spire routes to, eg. ``["10.84.0.2"]``."""
+    nativeMembersApplied: list[str]
+    rejected: list[FirewallRejectedPrivateNetworkEntry]
+
+
 # TODO: Check against a live capture; typed from AMP's OpenAPI `RejectedGatewayRoute` alone (#3-56.2ap).
 # Every capture has `gatewayRejected` empty.
 class FirewallRejectedGatewayRoute(TypedDict):
@@ -1185,6 +1235,15 @@ class FirewallRejectedPeer(TypedDict):
     """A WireGuard peer AMP's system agent couldn't add, from `FirewallStatus.wireGuardPeersRejected`."""
 
     peer: FirewallWireGuardPeer
+    reason: str
+
+
+# TODO: Check against a live capture; typed from AMP's OpenAPI `RejectedPrivateNetworkEntry` alone (#3-72).
+# The captures all have `rejected` empty, networks with running members on one spire and across two spires included.
+class FirewallRejectedPrivateNetworkEntry(TypedDict):
+    """A private network entry AMP's system agent couldn't apply, from `FirewallPrivateNetworkStatus.rejected`."""
+
+    entry: str
     reason: str
 
 
@@ -1226,6 +1285,10 @@ class FirewallRule(TypedDict):
     """eg. ``"AMP panel"``."""
     scope: str
     """``"Any"`` or ``"HostOnly"``."""
+    # TODO: Document `destination` once a capture shows a rule with a destination (#3-75).
+    # The 3.0.4 captures all have it empty, ranged ports and a publication's ports included.
+    # AMP's OpenAPI doesn't describe it.
+    destination: str
 
 
 class FirewallStatus(TypedDict):
@@ -1237,8 +1300,8 @@ class FirewallStatus(TypedDict):
     """eg. ``"iptables+ip6tables"``."""
     healthy: bool
     applied: list[FirewallRule]
-    # TODO: Check these two against a live capture; typed from AMP's OpenAPI `NetworkStatus` alone (#3-56.2ap).
-    # Every capture has them empty, a gateway's tunnel included.
+    # TODO: Check against a live capture; typed from AMP's OpenAPI `NetworkStatus` alone (#3-56.2ap).
+    # Every capture has it empty, a gateway's tunnel included.
     rejected: list[FirewallRejectedRule]
     wireGuardApplied: list[FirewallWireGuardInterfaceStatus]
     wireGuardRejected: list[FirewallRejectedInterface]
@@ -1252,7 +1315,12 @@ class FirewallStatus(TypedDict):
     # TODO: Check these two against a live capture; typed from AMP's OpenAPI `NetworkStatus` alone (#3-56.2ap).
     # Every capture has them empty.
     gatewayRejected: list[FirewallRejectedGatewayRoute]
-    advisories: list[str]
+    privateNetworks: Optional[FirewallPrivateNetworkStatus]
+    """The private networks the agent applied, `None` when no private network has a member on this spire."""
+    advisories: list[NetworkAdvisory]
+    """What the agent warns about on the host, eg. ``"networking.agent.advisory.nftablesOtherTables"`` for nftables
+    tables AMP treats as another program's.
+    - Empty when the agent has no warning."""
     error: Optional[str]
     updatedAt: str
     stopped: bool
@@ -1262,6 +1330,9 @@ class FirewallStatus(TypedDict):
     launchContract: int
     """The system agent's contract version, eg. 1.
     - AMP holds back an update that needs a higher contract version, see `UpdateStatusResponse.systemAgentHold`."""
+    # TODO: Document `takesInstallerRequests` once a capture shows it `True` (#3-75).
+    # The 3.0.4 captures all have it `False`, on each spire tried. AMP's OpenAPI doesn't describe it.
+    takesInstallerRequests: bool
 
 
 class FirewallWireGuardInterface(TypedDict):
@@ -1271,8 +1342,6 @@ class FirewallWireGuardInterface(TypedDict):
     """eg. ``"amp-7f7e2fff"``."""
 
 
-# TODO: Check against a live capture; typed from AMP's OpenAPI `WireGuardInterfaceStatus` alone (#3-56.2ap).
-# Every capture has `wireGuardApplied` empty.
 class FirewallWireGuardInterfaceStatus(FirewallWireGuardInterface):
     """A WireGuard tunnel AMP's system agent brought up, from `FirewallStatus.wireGuardApplied`."""
 
@@ -1307,7 +1376,7 @@ class FirewallWithheldRule(TypedDict):
     """``"TCP"`` or ``"UDP"``."""
     kind: str
     """Which of AMP's own listeners holds the port: ``"Panel"``, ``"Bus"``, ``"Sftp"``, ``"EntryNodeBootstrap"``,
-    ``"WireGuardTunnel"`` or ``"TunnelProbe"``."""
+    ``"WireGuardTunnel"``, ``"TunnelProbe"`` or ``"PrivateNetworkHub"``."""
 
 
 class GatewayConflict(TypedDict):
@@ -1422,13 +1491,25 @@ class HealthStatusResponse(TypedDict):
     "If this request came over plain HTTP from a public address, which the login page warns about."
 
 
+# TODO: Check against a live capture; typed from AMP 3.0.4's OpenAPI `HiddenDeletedShards` alone (#3-75).
+# It needs a deleted shard the logged in user can't view. The captures were all read as the admin, with `hiddenDeleted` empty.
+class HiddenDeletedShards(TypedDict):
+    """The deleted shards of one datastore the logged in user can't view, from `SpireUsageResponse.hiddenDeleted`."""
+
+    datastoreId: str
+    count: int
+    sizeMb: int
+    "The disk space the shards take, in MB as the spire's usage scan measures it."
+
+
 class HTTPSCheck(TypedDict):
     """One check from `HTTPSCheckResponse.checks`."""
 
     key: str
     "Which check it is. AMP's values for it aren't documented."
-    state: int
-    "eg. 2 for a pass and 3 for a fail."
+    state: str
+    """As AMP sends it, a `HTTPSCheckState` value, eg. ``"Done"`` or ``"Failed"``. `HTTPSCheckState(state)` gives the
+    member."""
     code: Optional[str]
     """A translation key for the result, eg. ``"https.check.resolved"`` or ``"https.check.addressMismatch"``."""
     params: Optional[dict[str, str]]
@@ -1494,6 +1575,11 @@ class HTTPSStateResponse(TypedDict):
     "If AMP serves the web app as well as its API or not."
     running: bool
     "If a setup is running."
+    untrustedProxy: Optional[str]
+    """The address of a proxy AMP doesn't trust that this request came through, `None` when the request came through
+    no such proxy.
+    - AMP trusts only the proxies in `trustedProxies`, and ignores the forwarded headers of any other proxy.
+    - Sign-ins and audit events then record the untrusted proxy's address."""
 
 
 class HubTokenResponse(TypedDict):
@@ -1768,6 +1854,15 @@ class MonitoringThresholdsResponse(TypedDict):
     diskHighShare: int
 
 
+class NetworkAdvisory(TypedDict):
+    """A warning from AMP's system agent about the host, from `FirewallStatus.advisories`."""
+
+    code: str
+    """A dotted translation key, eg. ``"networking.agent.advisory.nftablesOtherTables"``."""
+    params: dict[str, str]
+    """Values for the `code` translation, eg. ``{"tables": "inet amp3pn"}``."""
+
+
 class NetworkProbe(TypedDict):
     """How the panel's machine reaches the internet, from `SetupNetworkResponse.probe`."""
 
@@ -1913,20 +2008,44 @@ class PlatformWarningResponse(TypedDict):
     - A warning that needs action can't be acknowledged."""
 
 
-class PortClaimResponse(TypedDict):
-    """One port something holds on a spire, from ``GET /api/networking/spires/{id}/port-claims``.
+class PortClaimFreePorts(TypedDict):
+    """The lowest free port for each protocol on a spire, from `PortClaimsResponse.freePorts`.
 
-    An idle spire lists hundreds, mostly for WireGuard tunnels.
+    Each port starts a block of `consecutive_ports` free ports, the number `SpireModule.get_spire_port_claims` was
+    called with. A protocol with no free block of that size reads `None`.
     """
 
+    TCP: Optional[int]
+    UDP: Optional[int]
+    Both: Optional[int]
+    "The lowest port free for TCP and UDP alike."
+
+
+class PortClaimResponse(TypedDict):
+    """One port something holds on a spire, from `PortClaimsResponse.claims`."""
+
     kind: str
-    """eg. ``"SpireService"``."""
+    """eg. ``"SpireService"`` or ``"Publication"``. A publication of a block claims each port of the block."""
     port: int
     protocol: str
     """eg. ``"Both"``."""
     shardId: Optional[str]
-    holderName: str
-    """eg. ``"the AMP panel"`` or ``"a WireGuard tunnel"``."""
+    holderName: Optional[str]
+    """The shard's name on a shard's claim, eg. a publication's. `None` on AMP's own services, which `service` names."""
+    service: Optional[str]
+    """Which of AMP's own listeners holds the port, as `FirewallWithheldRule.kind` names them, eg. ``"Panel"`` or
+    ``"WireGuardTunnel"``.
+    - `None` on a shard's claim, eg. a publication's."""
+
+
+class PortClaimsResponse(TypedDict):
+    """``GET /api/networking/spires/{id}/port-claims``, the ports held on a spire and the lowest free port.
+
+    An idle spire lists hundreds of claims, mostly for WireGuard tunnels.
+    """
+
+    claims: list[PortClaimResponse]
+    freePorts: PortClaimFreePorts
 
 
 class PreviewStatus(TypedDict):
@@ -1967,6 +2086,71 @@ class Principal(TypedDict):
     onBehalfOfUserDisplayName: Optional[str]
     systemSource: Optional[str]
     """The part of AMP that did it, eg. ``"Auth"`` or ``"Reconciler"``, when `kind` is 1."""
+
+
+class PrivateNetworkMember(TypedDict):
+    """A shard in a private network, from `PrivateNetworkResponse.members`."""
+
+    shardId: str
+    shardName: str
+    spireId: str
+    "The spire the shard is assigned to."
+    address: str
+    """The shard's address in the network, eg. ``"10.84.0.1"``.
+    - The shard keeps the address wherever it runs, eg. after a move to another spire."""
+    hostName: Optional[str]
+    """The name the other members reach the shard by, eg. ``"my-shard-ff39eb2a.my-net.amp.internal"``.
+    - `None` when the shard's slug is longer than a DNS label holds."""
+    running: bool
+    "If the shard is running or not."
+    restartToApply: bool
+    """If the shard's current run started without this membership or not.
+    - The shard joins the network at its next start, eg. a restart."""
+
+
+class PrivateNetworkPath(TypedDict):
+    """How one spire reaches another spire with members of the same network, from `PrivateNetworkSpireStatus.paths`."""
+
+    peerSpireId: str
+    "The other spire."
+    kind: str
+    """As AMP sends it, a `PrivateNetworkPathKind` value, eg. ``"Direct"``. `PrivateNetworkPathKind(kind)` gives the
+    member."""
+    tunnelId: Optional[str]
+    "The tunnel the reporting spire sends on, see `NetworkModule.get_tunnels`. `None` when there's no path."
+    viaSpireId: Optional[str]
+    """The entry node in between, on a `PrivateNetworkPathKind.via_entry_node` path.
+    - `None` on any other path."""
+    up: bool
+    "If the tunnel the path sends on is up or not."
+
+
+class PrivateNetworkResponse(TypedDict):
+    """One private network from ``GET /api/networking/private-networks``. Making a network or adding a member answers with it."""
+
+    id: str
+    name: str
+    label: str
+    """The network's part of each member's `PrivateNetworkMember.hostName`, made from `name`, eg. ``"my-net"``."""
+    subnet: str
+    """The network's /24, eg. ``"10.84.0.0/24"``."""
+    createdAt: str
+    members: list[PrivateNetworkMember]
+    "The member shards, sorted by name."
+    statuses: list[PrivateNetworkSpireStatus]
+    """Each spire's view of the paths between the spires with members, as far as the spires have reported.
+    - Empty until a member runs on the network, eg. a member added while running joins only at its next start.
+    - A network on one spire lists that spire with no `paths`."""
+
+
+class PrivateNetworkSpireStatus(TypedDict):
+    """One spire's view of a private network's paths, from `PrivateNetworkResponse.statuses`."""
+
+    networkId: str
+    spireId: str
+    "The reporting spire."
+    paths: list[PrivateNetworkPath]
+    updatedAt: str
 
 
 class ProblemDetailsResponse(TypedDict):
@@ -2034,6 +2218,9 @@ class PublicationResponse(TypedDict):
     """The spire players connect to.
     - The shard's own spire works too."""
     publicPort: int
+    "The public port, the first of the block for a shard port with a `range` over 1."
+    range: int
+    "How many ports in a row from `publicPort` the publication forwards, 1 for a single port."
     protocol: str
     """eg. ``"UDP"`` or ``"Both"`` (TCP and UDP), taken from the shard's port."""
     shardId: str
@@ -2136,6 +2323,9 @@ class RoleResponse(TypedDict):
     ownerUserId: Optional[str]
     "The ID of the user who made the role, `None` when AMP didn't record the role's creator."
     createdAt: str
+    memberCount: int
+    """How many users are members of the role.
+    - Each member loses the role's permissions when the role is deleted."""
 
 
 class RoleUpdateRequest(TypedDict):
@@ -3012,6 +3202,9 @@ class ShardPortResponse(TypedDict):
     protocol: str
     """``"Both"``, ``"TCP"`` or ``"UDP"``."""
     port: int
+    "The port, the first of the block for a port with a `range` over 1."
+    range: int
+    "How many ports in a row from `port` the shard holds, 1 for a single port."
     isPublic: bool
     custom: bool
     primary: bool
@@ -3326,8 +3519,12 @@ class SpireEnrollmentResponse(TypedDict):
     entryNodeObservedHost: Optional[str]
     """The address the entry node says it has, when it differs from `entryNodeHost`.
     - `None` until the entry node answers."""
-    entryNodeBlockedPort: Optional[int]
-    "The tunnel port the entry node can't bind, `None` when it can."
+    # TODO: Check against a live capture; typed from AMP's OpenAPI `EnrollmentDto` alone (#3-72.2).
+    # The captures all have it `None`, as it needs an entry node that can bind no tunnel port.
+    entryNodePortBlocked: Optional[CodedErrorResponse]
+    """Why the entry node can't take tunnels, when it could bind no tunnel port.
+    - The error's `params` hold the range of UDP ports it tried, as `first` and `last`.
+    - `None` while the entry node has a tunnel port."""
     # TODO: Check these two against a live capture; typed from AMP's OpenAPI `EnrollmentDto` alone (#3-56.2at).
     # Every capture has them `None`; they need an entry node AMP has reached.
     tunnelPhase: Optional[str]
@@ -3343,13 +3540,6 @@ class SpireEnrollmentRevokeRequest(TypedDict):
     """The body of ``DELETE /api/spires/enrollments/{id}``."""
 
     reason: str
-
-
-class SpireExpiredPurgeResponse(TypedDict):
-    """``POST /api/spires/{id}/purge-expired-shards``, how many deleted shards AMP is purging."""
-
-    purging: int
-    "A shard deleted but not past its keeping time stays, and isn't purged."
 
 
 class SpireImportBlockedItem(TypedDict):
@@ -3570,7 +3760,8 @@ class SpireIPOptionResponse(SpireIPAddress):
     """One address a shard can bind to, from ``GET /api/spires/{id}/ip-options``."""
 
     role: str
-    """eg. ``"all"`` (``"0.0.0.0"``), ``"localhost"``, ``"address"`` or ``"auto"`` (``"@auto-pool"``)."""
+    """eg. ``"all"`` (``"0.0.0.0"`` or ``"::"``), ``"localhost"`` (``"127.0.0.1"`` or ``"::1"``), ``"address"`` or
+    ``"auto"`` (``"@auto-pool"``)."""
 
 
 class SpireJavaRuntime(TypedDict):
@@ -3631,12 +3822,17 @@ class SpirePortResponse(TypedDict):
     """One port a shard uses on a spire, from ``GET /api/spires/{id}/ports``."""
 
     port: int
+    "The port, the first of the block for a port with a `range` over 1."
+    range: int
+    "How many ports in a row from `port` the shard holds, 1 for a single port."
     protocol: str
     """eg. ``"TCP"`` or ``"UDP"``."""
     ref: str
     """The port's name in the template, eg. ``"ServerPort"``."""
     name: str
     shardId: str
+    """All zeros for a shard the logged in user can't view.
+    - That port's `ref`, `name` and `shardName` are empty too."""
     shardName: str
     ipBinding: str
     running: bool
@@ -3723,6 +3919,8 @@ class SpireStorageResponse(TypedDict):
     spireId: str
     tenantId: str
     datastores: list[DatastoreResponse]
+    backupDatastoreId: Optional[str]
+    "Where the spire stores new backups, see `SpireModule.get_spire_backup_place`."
     usageScanIntervalMinutes: int
     resolvedUsageScanInterval: str
     """The same interval as a time span, eg. ``"00:10:00"``."""
@@ -3739,6 +3937,14 @@ class SpireUsageIntervalResponse(TypedDict):
 class SpireUsageResponse(TypedDict):
     """``GET /api/spires/{id}/usage``, a spire's disk use per datastore from its last scan."""
 
+    hiddenExpiredShards: int
+    """How many deleted shards past their keeping time the `DatastoreUsage.shards` lists leave out, as the logged in
+    user can't view them.
+    - `SpireModule.purge_spire_expired_shards` purges them too."""
+    hiddenDeleted: list[HiddenDeletedShards]
+    """For each datastore with any, the deleted shards the `DatastoreUsage.shards` lists leave out, as the logged in
+    user can't view them.
+    - `SpireModule.purge_spire_deleted_shards` purges them too."""
     spireId: str
     scannedAt: str
     datastores: list[DatastoreUsage]
@@ -4168,6 +4374,10 @@ class TemplateUpdateStage(TypedDict):
     updateSourceVersion: Optional[str]
     updateSourceExtra: Optional[str]
     updateSourceTarget: Optional[str]
+    updateSourceItems: str
+    """The parts of the source to fetch, comma-separated, eg. ``"1064222,976738"``, empty to fetch all of it.
+    - A SteamCMD step reads Steam depot IDs here and downloads only those depots.
+    - The value can name a setting, eg. ``"{{IncludeCampaignFiles}}"``."""
     unzipUpdateSource: bool
     overwriteExistingFiles: bool
     forceDownloadPlatform: NotRequired[int]
@@ -4318,8 +4528,6 @@ class UpdateRolledBack(TypedDict):
     "The reason as the supervisor logged it."
 
 
-# TODO: Check against a live capture; typed from AMP's OpenAPI `SpireBehindDto` alone (#3-47.8, #3-56.2ao).
-# Every capture has `spiresBehind` empty: there was no older AMP 3 release to put a spire behind.
 class UpdateSpireBehind(TypedDict):
     """A spire on an older AMP than the rest, from `UpdateStatusResponse.spiresBehind`, see `SpireModule.apply_spire_update`."""
 

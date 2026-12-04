@@ -28,8 +28,10 @@ __all__ = (
     "AuditSort",
     "CloneContent",
     "GatewayState",
+    "HTTPSCheckState",
     "LifecycleKind",
     "MigrationStatus",
+    "PrivateNetworkPathKind",
     "PublicationState",
     "ShardContainerMode",
     "ShardState",
@@ -125,6 +127,23 @@ class GatewayState(StrEnum):
     provisioning = "Provisioning"
 
 
+# TODO: Check the members not seen live once a capture shows one (#3-75).
+# Their names are from AMP's OpenAPI `HttpsCheckState`. Only `Done` and `Failed` were seen live, from two checks and
+# an idle setup status.
+class HTTPSCheckState(StrEnum):
+    """Where one check of the HTTPS setup stands, a `HTTPSCheck.state`. AMP sends the name, which each member equals.
+
+    .. versionadded:: 6.0.0
+    """
+
+    active = "Active"
+    done = "Done"
+    failed = "Failed"
+    pending = "Pending"
+    skipped = "Skipped"
+    warning = "Warning"
+
+
 # TODO: Check kinds 4, 6 and 8 once a capture shows one (#3-47.2.1).
 # Their names are the web panel's; every other kind was seen live.
 class LifecycleKind(IntEnum):
@@ -165,6 +184,24 @@ class MigrationStatus(IntEnum):
     failed = 3
     interrupted = 4
     complete = 5
+
+
+# TODO: Check `via_entry_node` and `no_path` once a capture shows one (#3-72.1).
+# Their names are from AMP's OpenAPI `PrivateNetworkPathKind`. Only `Direct` was seen live, on a network across two
+# spires with no entry node.
+class PrivateNetworkPathKind(StrEnum):
+    """How a spire reaches another for a private network, a `PrivateNetworkPath.kind`. AMP sends the name.
+
+    - `direct` sends over a tunnel between the two spires.
+    - `via_entry_node` sends through an entry node, named by `PrivateNetworkPath.viaSpireId`.
+    - `no_path` means the spire can't reach the other spire.
+
+    .. versionadded:: 6.0.0
+    """
+
+    direct = "Direct"
+    no_path = "NoPath"
+    via_entry_node = "ViaEntryNode"
 
 
 # TODO: Drop the first publication sentence once AMP stops reading `TunnelFault` while the tunnel is set up (U26a).

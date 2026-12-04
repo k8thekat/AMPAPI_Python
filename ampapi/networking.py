@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         GatewayPreflightResponse,
         GatewayRequest,
         GatewayResponse,
+        PrivateNetworkResponse,
         PublicationRequest,
         PublicationResponse,
         PublicationUpdateRequest,
@@ -46,13 +47,51 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class NetworkModule(Base):
-    """The calls for the host firewall, gateways, public port forwards and the tunnels between spires.
+    """The calls for the host firewall, gateways, public port forwards, private networks and the tunnels between spires.
 
     The port claims of one spire are :meth:`SpireModule.get_spire_port_claims`.
 
     .. versionadded:: 6.0.0
 
     """
+
+    async def add_private_network_member(self, network_id: str, shard_id: str) -> PrivateNetworkResponse:
+        """Add a shard to a private network.
+
+        |coro|
+
+        Endpoint: ``POST /api/networking/private-networks/{network_id}/members``
+
+        The shard takes the lowest free address in the network, and keeps that address wherever it runs. A running shard
+        joins the network at its next start, eg. :meth:`ShardModule.restart_shard`. Until then the member's
+        `PrivateNetworkMember.restartToApply` reads `True`.
+
+        Parameters
+        ----------
+        network_id : :class:`str`
+            The network's ID, see :meth:`get_private_networks`.
+        shard_id : :class:`str`
+            The shard's ID.
+            - The shard has to run in a container, or natively on a Linux spire.
+
+        Returns
+        -------
+        :class:`PrivateNetworkResponse`
+            The network with its members.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If there's no shard with that ID `networking.error.shardNotFound`.\n
+            **400** - If the shard runs natively on a Windows spire, from AMP's docs and not seen live.\n
+            **400** - If the shard is a member of the network `networking.error.privateNetworkMemberExists`. The error's
+            `params` holds the shard's and the network's names as `shard` and `network`.\n
+            **400** - If the network has no free address, from AMP's docs and not seen live.\n
+            **404** - If there's no network with that ID, from AMP's docs and not seen live.
+
+        """
+        path: str = f"/api/networking/private-networks/{network_id}/members"
+        return await self._request(method="POST", path=path, data={"shardId": shard_id})
 
     # TODO: Trim the note and the warning once AMP fixes the gateway status gaps and keeps the publications (U26b, U26e, U31).
     # As of AMP 3.0.2 a running shard still routes only after it restarts, and a new tunnel reads `Fault` while it connects.
@@ -107,6 +146,40 @@ class NetworkModule(Base):
         data: GatewayRequest = {"shardId": shard_id, "frontSpireId": front_spire_id}
         return await self._request(method="POST", path="/api/networking/gateways", data=data)
 
+    async def create_private_network(self, name: str) -> PrivateNetworkResponse:
+        """Make a private network, an address range its member shards share across spires.
+
+        |coro|
+
+        Endpoint: ``POST /api/networking/private-networks``
+
+        The network takes the lowest free /24 of the address range AMP keeps for its private networks, eg.
+        ``"10.84.0.0/24"`` for the first network. Its members reach each other by address, or by name as
+        `PrivateNetworkMember.hostName`, eg. ``"my-shard-ff39eb2a.my-net.amp.internal"``. Add the members with
+        :meth:`add_private_network_member`.
+
+        Parameters
+        ----------
+        name : :class:`str`
+            The network's name, eg. ``"my-net"``.
+            - AMP makes the network's `label` from it, the part of each member's host name between the shard's own
+              name and ``amp.internal``.
+
+        Returns
+        -------
+        :class:`PrivateNetworkResponse`
+            The network AMP made (201), with no members.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If `name` has no letter or digit `networking.error.privateNetworkNameInvalid`.\n
+            **400** - If another network has the same `label`, from AMP's docs and not seen live.\n
+            **400** - If the private network range has no free /24, from AMP's docs and not seen live.
+
+        """
+        return await self._request(method="POST", path="/api/networking/private-networks", data={"name": name})
+
     # TODO: Drop the note once AMP stops reading `TunnelFault` while a first tunnel is set up (U26a).
     # As of AMP 3.0.1 it still reads `TunnelFault` for about a minute.
     # Then the publication's `state` reads `Active` by itself.
@@ -144,6 +217,7 @@ class NetworkModule(Base):
         public_port : :class:`int`
             The port players connect to, 1 to 65535. A front spire forwards each port once, and ``"Both"`` counts as
             TCP and UDP.
+            - For a shard port with a `range` over 1, the publication forwards the whole block from `public_port`.
         shard_id : :class:`str`
             The shard's ID. A shard routed through a gateway can't have publications, see :meth:`create_gateway`.
         port_reference : :class:`str`
@@ -169,7 +243,9 @@ class NetworkModule(Base):
             **400** - If `public_port` isn't a port number `networking.error.invalidPort`.\n
             **400** - If the shard has no port named `port_reference` `networking.error.portRefMissing`.\n
             **409** - If the shard is routed through a gateway.\n
-            **409** - If the front spire already forwards `public_port`.
+            **409** - If the front spire already forwards `public_port`, eg. inside another publication's block of ports
+            `networking.error.portPublishedFree`. The error's `params` holds the shard of the publication that holds
+            the port as `holder`, and a free port as `free`.
 
         """
         data: PublicationRequest = {
@@ -206,6 +282,28 @@ class NetworkModule(Base):
 
         """
         await self._request(method="DELETE", path=f"/api/networking/gateways/{gateway_id}")
+
+    async def delete_private_network(self, network_id: str) -> None:
+        """Delete a private network, with its memberships.
+
+        |coro|
+
+        Endpoint: ``DELETE /api/networking/private-networks/{network_id}``
+
+        A running member stays on the network until its next start.
+
+        Parameters
+        ----------
+        network_id : :class:`str`
+            The network's ID.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **404** - If there's no network with that ID, eg. the network was deleted.
+
+        """
+        await self._request(method="DELETE", path=f"/api/networking/private-networks/{network_id}")
 
     async def delete_publication(self, publication_id: str) -> None:
         """Remove a public port forward.
@@ -274,6 +372,21 @@ class NetworkModule(Base):
 
         """
         return await self._request(method="GET", path="/api/networking/gateways")
+
+    async def get_private_networks(self) -> list[PrivateNetworkResponse]:
+        """Get the private networks, each with its member shards, see :meth:`create_private_network`.
+
+        |coro|
+
+        Endpoint: ``GET /api/networking/private-networks``
+
+        Returns
+        -------
+        list[:class:`PrivateNetworkResponse`]
+            The networks, sorted by name.
+
+        """
+        return await self._request(method="GET", path="/api/networking/private-networks")
 
     async def get_publications(self) -> list[PublicationResponse]:
         """Get the public port forwards from front spires to shards.
@@ -352,6 +465,30 @@ class NetworkModule(Base):
         """
         data: GatewayRequest = {"shardId": shard_id, "frontSpireId": front_spire_id}
         return await self._request(method="POST", path="/api/networking/gateways/preflight", data=data)
+
+    async def remove_private_network_member(self, network_id: str, shard_id: str) -> None:
+        """Take a shard out of a private network.
+
+        |coro|
+
+        Endpoint: ``DELETE /api/networking/private-networks/{network_id}/members/{shard_id}``
+
+        AMP frees the shard's address. A running shard leaves the network at its next start.
+
+        Parameters
+        ----------
+        network_id : :class:`str`
+            The network's ID.
+        shard_id : :class:`str`
+            The shard's ID.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **404** - If the shard isn't a member of the network, eg. on a second removal of the same shard.
+
+        """
+        await self._request(method="DELETE", path=f"/api/networking/private-networks/{network_id}/members/{shard_id}")
 
     async def set_gateway_egress(self, gateway_id: str, allow_list: list[str]) -> GatewayResponse:
         """Set which private networks a shard routed through a gateway may reach.

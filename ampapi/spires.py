@@ -30,12 +30,13 @@ from .objects import SpireStatus
 
 if TYPE_CHECKING:
     from ._types import (
+        BackupPlaceResponse,
         DatastoreRequest,
         DatastoreResponse,
-        PortClaimResponse,
+        DeletedShardPurgeResponse,
+        PortClaimsResponse,
         SettingsManifestResponse,
         SettingValues,
-        SpireExpiredPurgeResponse,
         SpireImportItem,
         SpireImportPreflightResponse,
         SpireImportRequest,
@@ -226,6 +227,14 @@ class Spire:
         """
         return await self._module.delete_spire_datastore(spire_id=self.id, datastore_id=datastore_id)
 
+    async def get_backup_place(self) -> BackupPlaceResponse:
+        """Get where this spire stores new backups, see :meth:`SpireModule.get_spire_backup_place`.
+
+        |coro|
+
+        """
+        return await self._module.get_spire_backup_place(spire_id=self.id)
+
     async def get_datastores(self) -> list[DatastoreResponse]:
         """Get this spire's datastores, see :meth:`SpireModule.get_spire_datastores`.
 
@@ -242,13 +251,13 @@ class Spire:
         """
         return await self._module.get_spire_ip_options(spire_id=self.id, include_auto=include_auto)
 
-    async def get_port_claims(self) -> list[PortClaimResponse]:
+    async def get_port_claims(self, *, consecutive_ports: int = 1) -> PortClaimsResponse:
         """Get the ports held on this spire, see :meth:`SpireModule.get_spire_port_claims`.
 
         |coro|
 
         """
-        return await self._module.get_spire_port_claims(spire_id=self.id)
+        return await self._module.get_spire_port_claims(spire_id=self.id, consecutive_ports=consecutive_ports)
 
     async def get_ports(self) -> list[SpirePortResponse]:
         """Get the ports this spire's shards use, see :meth:`SpireModule.get_spire_ports`.
@@ -339,7 +348,15 @@ class Spire:
         """
         return await self._module.preflight_spire_import(spire_id=self.id, items=items, enter_other_volumes=enter_other_volumes)
 
-    async def purge_expired_shards(self) -> SpireExpiredPurgeResponse:
+    async def purge_deleted_shards(self, datastore_id: str) -> DeletedShardPurgeResponse:
+        """Remove for good all deleted shards in one of this spire's datastores, see :meth:`SpireModule.purge_spire_deleted_shards`.
+
+        |coro|
+
+        """
+        return await self._module.purge_spire_deleted_shards(spire_id=self.id, datastore_id=datastore_id)
+
+    async def purge_expired_shards(self) -> DeletedShardPurgeResponse:
         """Remove for good this spire's deleted shards that are past keeping, see :meth:`SpireModule.purge_spire_expired_shards`.
 
         |coro|
@@ -399,6 +416,14 @@ class Spire:
         """
         return await self._module.scan_spire_imports(spire_id=self.id, roots=roots, automatic=automatic)
 
+    async def set_backup_place(self, datastore_id: Optional[str]) -> BackupPlaceResponse:
+        """Set where this spire stores new backups, see :meth:`SpireModule.set_spire_backup_place`.
+
+        |coro|
+
+        """
+        return await self._module.set_spire_backup_place(spire_id=self.id, datastore_id=datastore_id)
+
     async def set_settings(self, values: SettingValues) -> None:
         """Change some of this spire's settings, see :meth:`SpireModule.set_spire_settings`.
 
@@ -452,9 +477,9 @@ class Spire:
 
 
 class SpireModule(Base):
-    """The calls for one spire, AMP 3's name for an ADS or Target, each taking its ID: settings, datastores, addresses
-    and ports, start order, disk use and purges, imports from other panels, the AMP update, the state and deleting the
-    spire.
+    """The calls for one spire, AMP 3's name for an ADS or Target, each taking its ID: settings, datastores, the backup
+    place, addresses and ports, start order, disk use and purges, imports from other panels, the AMP update, the state
+    and deleting the spire.
 
     The calls over all of the panel's spires, eg. :meth:`Panel.get_spires` and :meth:`Panel.get_spire_roster`, are on
     the :class:`Panel`. Joining a new spire to the panel is :class:`EnrollmentModule`.
@@ -463,8 +488,6 @@ class SpireModule(Base):
 
     """
 
-    # TODO: Check the reply against a live capture; AMP's OpenAPI alone says the reply is `UpdateStatusDto` (#3-47.8, #3-56.2ai).
-    # Only the refusal for a current spire has been seen: on an update, vm5 followed its panel by itself.
     async def apply_spire_update(self, spire_id: str) -> UpdateStatusResponse:
         """Update a spire's AMP to the panel's version.
 
@@ -542,6 +565,8 @@ class SpireModule(Base):
         ------
         AMPAPIRequestError
             **400** - If `name` or `path` is empty `datastore.error.nameAndPathRequired`.\n
+            **400** - If another datastore on the spire has the same path `datastore.error.duplicatePath`. The error's
+            `params` holds that datastore's `name` and the `path`.\n
             **400** - If AMP refuses the path.
 
         """
@@ -618,8 +643,38 @@ class SpireModule(Base):
         list[:class:`DatastoreResponse`]
             Every datastore left on the spire.
 
+        Raises
+        ------
+        AMPAPIRequestError
+            **409** - If shards live in the datastore, deleted shards included `datastore.error.inUse`. The error's
+            `params` holds the shard `count` as a string.\n
+            **409** - If the datastore holds backups `datastore.error.holdsBackups`. The error's `params` holds the
+            backup `count` as a string.\n
+            **409** - If the datastore is where the spire stores new backups `datastore.error.backupPlace`. See
+            :meth:`set_spire_backup_place`.
+
         """
         return await self._request(method="DELETE", path=f"/api/spires/{spire_id}/datastores/{datastore_id}")
+
+    async def get_spire_backup_place(self, spire_id: str) -> BackupPlaceResponse:
+        """Get where a spire stores new backups, see :meth:`set_spire_backup_place`.
+
+        |coro|
+
+        Endpoint: ``GET /api/spires/{spire_id}/backup-place``
+
+        Parameters
+        ----------
+        spire_id : :class:`str`
+            The spire's ID.
+
+        Returns
+        -------
+        :class:`BackupPlaceResponse`
+            The datastore that holds new backups, or `None` for each shard's own datastore.
+
+        """
+        return await self._request(method="GET", path=f"/api/spires/{spire_id}/backup-place")
 
     async def get_spire_datastores(self, spire_id: str) -> list[DatastoreResponse]:
         """Get a spire's datastores, the folders shards are kept in.
@@ -658,30 +713,38 @@ class SpireModule(Base):
         Returns
         -------
         list[:class:`SpireIPOptionResponse`]
-            The addresses, eg. ``"0.0.0.0"``, ``"127.0.0.1"`` and the spire's own.
+            The addresses, eg. ``"0.0.0.0"``, ``"127.0.0.1"``, their IPv6 forms ``"::"`` and ``"::1"``, and the spire's
+            own.
 
         """
         return await self._request(method="GET", path=f"/api/spires/{spire_id}/ip-options", parameters={"includeAuto": include_auto})
 
-    async def get_spire_port_claims(self, spire_id: str) -> list[PortClaimResponse]:
-        """Get every port held on a spire, by AMP's own services as well as shards.
+    async def get_spire_port_claims(self, spire_id: str, *, consecutive_ports: int = 1) -> PortClaimsResponse:
+        """Get every port held on a spire, by AMP's own services as well as shards, and the lowest free port.
 
         |coro|
 
         Endpoint: ``GET /api/networking/spires/{spire_id}/port-claims``
 
+        The claims are what a public port on the spire can't use: the publications, each port of a shard routed
+        through a gateway, and AMP's own services, eg. the panel, SFTP and the tunnels' ports.
+
         Parameters
         ----------
         spire_id : :class:`str`
             The spire's ID.
+        consecutive_ports : :class:`int`, optional
+            How many free ports in a row each number in `freePorts` has to start, by default 1 for a single port.
+            - Ask with 10 to place a shard port whose `range` is 10.
 
         Returns
         -------
-        list[:class:`PortClaimResponse`]
-            The ports and what holds each one.
+        :class:`PortClaimsResponse`
+            The ports and what holds each one, and the lowest free port for each protocol.
 
         """
-        return await self._request(method="GET", path=f"/api/networking/spires/{spire_id}/port-claims")
+        path: str = f"/api/networking/spires/{spire_id}/port-claims"
+        return await self._request(method="GET", path=path, parameters={"range": consecutive_ports})
 
     async def get_spire_ports(self, spire_id: str) -> list[SpirePortResponse]:
         """Get the ports a spire's shards use.
@@ -689,6 +752,9 @@ class SpireModule(Base):
         |coro|
 
         Endpoint: ``GET /api/spires/{spire_id}/ports``
+
+        A port of a shard the logged in user can't view is listed too, without the shard's ID and names, see
+        :class:`SpirePortResponse`.
 
         Parameters
         ----------
@@ -771,6 +837,9 @@ class SpireModule(Base):
         |coro|
 
         Endpoint: ``GET /api/spires/{spire_id}/usage``
+
+        A shard the logged in user can't view is left out of each datastore's list of shards, but counted in the
+        datastore's totals.
 
         Parameters
         ----------
@@ -885,7 +954,45 @@ class SpireModule(Base):
         data: SpireImportRequest = {"items": items, "enterOtherVolumes": enter_other_volumes}
         return await self._request(method="POST", path=f"/api/spires/{spire_id}/import/preflight", data=data)
 
-    async def purge_spire_expired_shards(self, spire_id: str) -> SpireExpiredPurgeResponse:
+    async def purge_spire_deleted_shards(self, spire_id: str, datastore_id: str) -> DeletedShardPurgeResponse:
+        """Remove for good all deleted shards in a datastore, however long ago each was deleted.
+
+        |coro|
+
+        Endpoint: ``POST /api/spires/{spire_id}/datastores/{datastore_id}/purge-deleted-shards``
+
+        The web panel calls this "Purge all". Each shard goes with its files and snapshots, the deleted shards the
+        logged in user can't view included, see `SpireUsageResponse.hiddenDeleted`. The spire carries on with the work
+        after the reply, and the outcome goes to the audit log, see :meth:`AuditModule.get_audit_events`.
+
+        - A shard the spire couldn't purge keeps its records and stays listed as deleted.
+        - Orphan folders stay, see :meth:`purge_spire_orphan_directories`.
+
+        Parameters
+        ----------
+        spire_id : :class:`str`
+            The spire's ID.
+        datastore_id : :class:`str`
+            The datastore's ID.
+
+        Returns
+        -------
+        :class:`DeletedShardPurgeResponse`
+            How many shards AMP is purging, 0 when the datastore holds no deleted shard.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **404** - If the spire has no datastore with that ID `datastore.error.notFound`.\n
+            **409** - If a shard's message bus credentials couldn't be revoked, from AMP's docs and not seen live.
+            Nothing was purged.\n
+            **503** - If the spire didn't answer in time, from AMP's docs and not seen live.
+
+        """
+        path: str = f"/api/spires/{spire_id}/datastores/{datastore_id}/purge-deleted-shards"
+        return await self._request(method="POST", path=path)
+
+    async def purge_spire_expired_shards(self, spire_id: str) -> DeletedShardPurgeResponse:
         """Remove for good a spire's deleted shards that are past keeping.
 
         |coro|
@@ -903,7 +1010,7 @@ class SpireModule(Base):
 
         Returns
         -------
-        :class:`SpireExpiredPurgeResponse`
+        :class:`DeletedShardPurgeResponse`
             How many shards AMP is purging.
 
         Raises
@@ -1058,6 +1165,40 @@ class SpireModule(Base):
 
         return await self._request(method="POST", path=f"/api/spires/{spire_id}/import/scan", data=data)
 
+    async def set_spire_backup_place(self, spire_id: str, datastore_id: Optional[str]) -> BackupPlaceResponse:
+        """Set where a spire stores new backups, for all shards on the spire.
+
+        |coro|
+
+        Endpoint: ``PUT /api/spires/{spire_id}/backup-place``
+
+        A backup taken before stays where it was written, and restores from there. While a datastore is the backup
+        place, AMP refuses to disable or remove the datastore.
+
+        Parameters
+        ----------
+        spire_id : :class:`str`
+            The spire's ID.
+        datastore_id : Union[:class:`str`, None]
+            The ID of an enabled datastore on the spire, see :meth:`get_spire_datastores`.
+            - `None` stores each shard's backups on the shard's own datastore, AMP's default.
+
+        Returns
+        -------
+        :class:`BackupPlaceResponse`
+            The place as AMP saved it.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If the spire has no datastore with the ID `datastore_id`, eg. another spire's datastore
+            `datastore.error.notFound`.\n
+            **400** - If `datastore_id` is a disabled datastore `datastore.error.notFound`, from AMP's docs and not seen
+            live.
+
+        """
+        return await self._request(method="PUT", path=f"/api/spires/{spire_id}/backup-place", data={"datastoreId": datastore_id})
+
     async def set_spire_settings(self, spire_id: str, values: SettingValues) -> None:
         """Change some of a spire's settings.
 
@@ -1189,6 +1330,11 @@ class SpireModule(Base):
         ValueError
             If the spire has no datastore with that ID, before anything is changed. AMP itself would make a new
             datastore with that ID.
+        AMPAPIRequestError
+            **409** - If `enabled` is `False` and shards live in the datastore, deleted shards included
+            `datastore.error.inUse`. The error's `params` holds the shard `count` as a string.\n
+            **409** - If `enabled` is `False` and the datastore is where the spire stores new backups
+            `datastore.error.backupPlace`. See :meth:`set_spire_backup_place`.
 
         """
         datastores: list[DatastoreResponse] = await self.get_spire_datastores(spire_id=spire_id)
