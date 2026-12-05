@@ -43,7 +43,6 @@ class AMPAPIError(Exception):
     """The base of every error this library raises."""
 
 
-# TODO: Nothing raises this until the hubs come back (#3-50.1).
 class AMPAPIHubError(AMPAPIError):
     """Raised when one of AMP's hubs refuses a call, eg. joining a shard that no longer exists.
 
@@ -125,8 +124,12 @@ class AMPAPIPanelVersionError(AMPAPIError):
 class AMPAPIPasskeyRequiredError(AMPAPIError):
     """Raised when the account needs a second factor.
 
-    Nothing was logged in. Send one of the account's recovery codes to :meth:`~ampapi.Session.second_factor`.
-    A passkey itself needs a browser.
+    Nothing was logged in. Log in with a second factor instead:
+
+    - With a recovery code, send one of the account's recovery codes to :meth:`~ampapi.Session.second_factor`.
+    - With only a passkey, run :meth:`~ampapi.Session.begin_passkey_login`, hand its `options` to a WebAuthn
+      authenticator, eg. a browser's ``navigator.credentials.get``, and send the answer to
+      :meth:`~ampapi.Session.complete_passkey_login`.
 
     .. warning::
         Passkeys need the panel on HTTPS.

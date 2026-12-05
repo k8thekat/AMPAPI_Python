@@ -70,6 +70,8 @@ __all__: tuple[str, ...] = (
     "BusJoinInfo",
     "CapabilitiesResponse",
     "CodedErrorResponse",
+    "ConsoleHistoryData",
+    "ConsoleLineData",
     "CredentialKind",
     "CredentialRequest",
     "CredentialResponse",
@@ -126,6 +128,7 @@ __all__: tuple[str, ...] = (
     "LicenceStatusResponse",
     "LicenceTermsAcceptance",
     "LicenceTermsRequest",
+    "LifecycleEventData",
     "LoginRequest",
     "LoginResponse",
     "MessageBusService",
@@ -134,6 +137,7 @@ __all__: tuple[str, ...] = (
     "MonitoringThresholdsResponse",
     "NetworkAdvisory",
     "NetworkProbe",
+    "NetworkStatusData",
     "PanelUpdateResponse",
     "PasskeyFlowResponse",
     "PasskeyLoginRequest",
@@ -151,6 +155,7 @@ __all__: tuple[str, ...] = (
     "PortClaimResponse",
     "PortClaimsResponse",
     "PortProtocol",
+    "PreferencesData",
     "PreviewStatus",
     "PreviewUpdate",
     "Principal",
@@ -174,6 +179,8 @@ __all__: tuple[str, ...] = (
     "RoleRequest",
     "RoleResponse",
     "RoleUpdateRequest",
+    "RunningSubTaskData",
+    "RunningTaskData",
     "SSHKeyRequest",
     "SSHKeyResponse",
     "ScheduleCatalogResponse",
@@ -182,6 +189,7 @@ __all__: tuple[str, ...] = (
     "ScheduleCondition",
     "ScheduleDefinition",
     "ScheduleEmit",
+    "ScheduleExecutionData",
     "ScheduleRefusal",
     "ScheduleRetryPolicy",
     "ScheduleRunResponse",
@@ -229,10 +237,15 @@ __all__: tuple[str, ...] = (
     "ShardFileStartResponse",
     "ShardImportResponse",
     "ShardImportSkippedFile",
+    "ShardInfraData",
+    "ShardInfraSaveResultData",
     "ShardInfraSettingsResponse",
     "ShardManagedFileResponse",
+    "ShardMetricsData",
+    "ShardMigrationData",
     "ShardMigrationRequest",
     "ShardMigrationTargetResponse",
+    "ShardPlayerData",
     "ShardPortAssignments",
     "ShardPortOutcome",
     "ShardPortResponse",
@@ -243,11 +256,14 @@ __all__: tuple[str, ...] = (
     "ShardSettingCandidatesResponse",
     "ShardSettingResponse",
     "ShardSleepStatus",
+    "ShardSnapshotsData",
     "ShardStateMetrics",
+    "ShardStatusData",
     "ShardUpdateResponse",
     "ShardUploadChunkResponse",
     "ShardUploadSessionResponse",
     "ShardUsage",
+    "SnapshotData",
     "SnapshotMetaRequest",
     "SnapshotRequest",
     "SnapshotSettingsRequest",
@@ -279,9 +295,11 @@ __all__: tuple[str, ...] = (
     "SpireJavaRuntime",
     "SpirePlatform",
     "SpirePortResponse",
+    "SpirePresenceData",
     "SpireResponse",
     "SpireStartupEntry",
     "SpireStartupResponse",
+    "SpireStatusData",
     "SpireStorageResponse",
     "SpireUsageIntervalResponse",
     "SpireUsageResponse",
@@ -325,7 +343,7 @@ __all__: tuple[str, ...] = (
 # TODO: Check against a live capture; typed from AMP's OpenAPI `AddressGroup` alone (#3-56.3af).
 # Every address search so far found no address, and as of AMP 3.0.1 a range search is answered 500.
 class AnalyticsAddressGroup(TypedDict):
-    """One address an address search found and the players seen at it, from `AnalyticsAddressSearchResponse.addresses`."""
+    """One address an address search found and the players seen at it, from :attr:`AnalyticsAddressSearchResponse.addresses`."""
 
     address: str
     network: str
@@ -353,7 +371,7 @@ class AnalyticsAddressSearchResponse(TypedDict):
 
 
 class AnalyticsAddressSummary(TypedDict):
-    """An address searched for, from `AnalyticsUsersResponse.address`."""
+    """An address searched for, from :attr:`AnalyticsUsersResponse.address`."""
 
     range: str
     kind: str
@@ -365,7 +383,7 @@ class AnalyticsAddressSummary(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `AddressUser` alone (#3-56.3af).
 # Every address read so far listed no players.
 class AnalyticsAddressUser(TypedDict):
-    """One player seen at an address, from `AnalyticsAddressUsersResponse.users` and `AnalyticsAddressGroup.users`."""
+    """One player seen at an address, from :attr:`AnalyticsAddressUsersResponse.users` and :attr:`AnalyticsAddressGroup.users`."""
 
     userKey: str
     "The key the other analytics calls take."
@@ -402,7 +420,7 @@ class AnalyticsConnectedResponse(TypedDict):
     minecraft: Optional[AnalyticsMinecraftProfile]
     "`None` for a player who isn't on Minecraft."
     profileState: str
-    """How far the profile lookups got, as `AnalyticsProfilesResponse.state`, or ``"none"`` for a player with no ID
+    """How far the profile lookups got, as :attr:`AnalyticsProfilesResponse.state`, or ``"none"`` for a player with no ID
     AMP can look up."""
     analyticsKey: Optional[str]
     "`None` unless analytics has seen the player and the logged in user may see who the shard's players are."
@@ -423,7 +441,7 @@ class AnalyticsConnectedResponse(TypedDict):
 
 
 class AnalyticsConnectedUser(TypedDict):
-    """The player in `AnalyticsConnectedResponse.user`, as the shard lists them (see `ShardPlayer`)."""
+    """The player in :attr:`AnalyticsConnectedResponse.user`, as the shard lists them (see :class:`ShardPlayer`)."""
 
     name: str
     id: str
@@ -436,7 +454,7 @@ class AnalyticsConnectedUser(TypedDict):
 
 
 class AnalyticsCountryUsage(TypedDict):
-    """One country the players came from, from `AnalyticsSessionsResponse.countries`."""
+    """One country the players came from, from :attr:`AnalyticsSessionsResponse.countries`."""
 
     country: str
     """A lower-case ISO 3166-1 alpha-2 code, eg. ``"us"``. A player on a LAN address was counted as ``"xx"``."""
@@ -456,7 +474,7 @@ class AnalyticsForgetResponse(TypedDict):
 
 
 class AnalyticsGameUsage(TypedDict):
-    """One game the players played, across every shard running the game, from `AnalyticsSessionsResponse.games`."""
+    """One game the players played, across every shard running the game, from :attr:`AnalyticsSessionsResponse.games`."""
 
     game: str
     """The template slug, eg. ``"minecraft-java"``."""
@@ -471,19 +489,19 @@ class AnalyticsGameUsage(TypedDict):
 
 
 class AnalyticsMinecraftProfile(TypedDict):
-    """A player's Minecraft profile, from `AnalyticsProfilesResponse.minecraft` and `AnalyticsConnectedResponse`."""
+    """A player's Minecraft profile, from :attr:`AnalyticsProfilesResponse.minecraft` and :class:`AnalyticsConnectedResponse`."""
 
     uuid: str
     name: str
     skinHash: Optional[str]
-    "What `AnalyticsModule.get_analytics_skin` takes, `None` for a default skin."
+    "What :meth:`AnalyticsModule.get_analytics_skin` takes, `None` for a default skin."
     slim: bool
     "If the skin uses the slim arms model or not."
     hasCape: bool
 
 
 class AnalyticsPeriod(TypedDict):
-    """A stretch of time and the players in it, from `AnalyticsSessionsResponse`."""
+    """A stretch of time and the players in it, from :class:`AnalyticsSessionsResponse`."""
 
     start: str
     end: str
@@ -534,7 +552,7 @@ class AnalyticsServerInfo(TypedDict):
 
 
 class AnalyticsServerUsage(TypedDict):
-    """How busy one shard was, from `AnalyticsSessionsResponse.servers` and `AnalyticsUserSessionsResponse.servers`."""
+    """How busy one shard was, from :attr:`AnalyticsSessionsResponse.servers` and :attr:`AnalyticsUserSessionsResponse.servers`."""
 
     shardId: str
     sessions: int
@@ -546,7 +564,7 @@ class AnalyticsServerUsage(TypedDict):
 
 
 class AnalyticsSession(TypedDict):
-    """One player's time on one shard, from `AnalyticsUserSessionsResponse.sessions`."""
+    """One player's time on one shard, from :attr:`AnalyticsUserSessionsResponse.sessions`."""
 
     sessionRef: str
     shardId: str
@@ -571,7 +589,7 @@ class AnalyticsSessionsResponse(TypedDict):
     current: AnalyticsTotals
     previous: AnalyticsTotals
     change: dict[str, Optional[float]]
-    "The `AnalyticsTotals` keys, each the percentage change, `None` where the previous window had nothing to compare."
+    "The :class:`AnalyticsTotals` keys, each the percentage change, `None` where the previous window had nothing to compare."
     activity: list[AnalyticsPeriod]
     "One a day."
     countries: list[AnalyticsCountryUsage]
@@ -593,7 +611,7 @@ class AnalyticsSessionsResponse(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `SteamBans` alone (#3-56.3af).
 # No Steam player has been seen.
 class AnalyticsSteamBans(TypedDict):
-    """What Steam says about a player's bans, from `AnalyticsSteamProfile.bans`. Bans are public on a private profile too."""
+    """What Steam says about a player's bans, from :attr:`AnalyticsSteamProfile.bans`. Bans are public on a private profile too."""
 
     vacBanned: bool
     vacBans: Optional[int]
@@ -612,14 +630,14 @@ class AnalyticsSteamBans(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `SteamProfile` alone (#3-56.3af).
 # No Steam player has been seen.
 class AnalyticsSteamProfile(TypedDict):
-    """A player's Steam profile, from `AnalyticsProfilesResponse.steam` and `AnalyticsConnectedResponse.steam`."""
+    """A player's Steam profile, from :attr:`AnalyticsProfilesResponse.steam` and :attr:`AnalyticsConnectedResponse.steam`."""
 
     steamId: str
     "The Steam64 ID."
     personaName: Optional[str]
     "The name the player goes by on Steam now."
     avatarHash: Optional[str]
-    "What `AnalyticsModule.get_analytics_avatar` takes, `None` for Steam's default avatar."
+    "What :meth:`AnalyticsModule.get_analytics_avatar` takes, `None` for Steam's default avatar."
     visibility: str
     """Who may see the profile's details, one of ``"Unknown"``, ``"Private"``, ``"FriendsOnly"`` or ``"Public"``."""
     createdAt: Optional[str]
@@ -638,7 +656,7 @@ class AnalyticsSteamProfile(TypedDict):
 
 
 class AnalyticsTopUser(TypedDict):
-    """A player who spent the most time on the shards, from `AnalyticsSessionsResponse.topUsers`."""
+    """A player who spent the most time on the shards, from :attr:`AnalyticsSessionsResponse.topUsers`."""
 
     userKey: str
     "The key the other analytics calls take."
@@ -655,7 +673,7 @@ class AnalyticsTopUser(TypedDict):
 
 
 class AnalyticsTotals(TypedDict):
-    """Player totals from `AnalyticsSessionsResponse` and `AnalyticsUserSessionsResponse`."""
+    """Player totals from :class:`AnalyticsSessionsResponse` and :class:`AnalyticsUserSessionsResponse`."""
 
     sessions: int
     uniqueUsers: int
@@ -670,7 +688,7 @@ class AnalyticsTotals(TypedDict):
 
 
 class AnalyticsUserAddress(TypedDict):
-    """One address a player was seen at, from `AnalyticsUserAddressesResponse.addresses`."""
+    """One address a player was seen at, from :attr:`AnalyticsUserAddressesResponse.addresses`."""
 
     address: str
     network: str
@@ -726,7 +744,7 @@ class AnalyticsUserSessionsResponse(TypedDict):
 
 
 class AnalyticsUserMatch(TypedDict):
-    """A player a search found, from `AnalyticsUsersResponse.users`."""
+    """A player a search found, from :attr:`AnalyticsUsersResponse.users`."""
 
     userKey: str
     "The key the other analytics calls take."
@@ -762,20 +780,20 @@ AnalyticsWindow = TypedDict(
 
 
 class AuditActionCount(TypedDict):
-    """One action and how often it was logged, from `AuditFacetsResponse.actions`."""
+    """One action and how often it was logged, from :attr:`AuditFacetsResponse.actions`."""
 
     action: str
     count: int
 
 
 class AuditEvent(TypedDict):
-    """One audit log entry, from `AuditPageResponse.items`."""
+    """One audit log entry, from :attr:`AuditPageResponse.items`."""
 
     id: str
     tenantId: str
     timestamp: str
     severity: int
-    """An `AuditSeverity` number: 0 ``"Info"``, 1 ``"Warning"`` or 2 ``"Security"``, the names the `min_severity` filter
+    """An :class:`AuditSeverity` number: 0 ``"Info"``, 1 ``"Warning"`` or 2 ``"Security"``, the names the `min_severity` filter
     takes."""
     principal: Principal
     "Who or what did it."
@@ -786,14 +804,14 @@ class AuditEvent(TypedDict):
     targetId: str
     taskId: Optional[str]
     correlationId: Optional[WrappedID]
-    """Shared by every event in one flow. `AuditModule.get_audit_tree` takes the event's `correlationId["value"]`.
+    """Shared by every event in one flow. :meth:`AuditModule.get_audit_tree` takes the event's `correlationId["value"]`.
     `None` only for an event written before AMP kept flows."""
     actionId: Optional[WrappedID]
     "`None` only for an event written before AMP kept actions."
     causationActionId: Optional[WrappedID]
     "The action that led to this event's action, `None` for the event that started the flow."
     origin: int
-    """An `AuditOrigin` number: 0 ``"System"``, 1 ``"User"``, 2 ``"UserFlow"``, 3 ``"Scheduled"`` or 4
+    """An :class:`AuditOrigin` number: 0 ``"System"``, 1 ``"User"``, 2 ``"UserFlow"``, 3 ``"Scheduled"`` or 4
     ``"Impersonation"``, the names the `origin` filter takes."""
     rootPrincipal: Optional[Principal]
     "Who started the flow. `None` only for an event written before AMP kept flows, where `principal` stands in."
@@ -817,10 +835,10 @@ class AuditFacetsResponse(TypedDict):
 
 
 class AuditOriginCount(TypedDict):
-    """One origin and how often it was logged, from `AuditFacetsResponse.origins`."""
+    """One origin and how often it was logged, from :attr:`AuditFacetsResponse.origins`."""
 
     origin: int
-    """An `AuditOrigin` number, eg. 1 for ``"User"``."""
+    """An :class:`AuditOrigin` number, eg. 1 for ``"User"``."""
     count: int
 
 
@@ -838,17 +856,17 @@ class AuditPageResponse(TypedDict):
 
 
 class AuditRoot(TypedDict):
-    """One flow of events, from `AuditRootsPageResponse.items`."""
+    """One flow of events, from :attr:`AuditRootsPageResponse.items`."""
 
     correlationId: str
-    "The ID `AuditModule.get_audit_tree` takes."
+    "The ID :meth:`AuditModule.get_audit_tree` takes."
     root: AuditEvent
     "The event that started the flow."
     eventCount: int
     startedAt: str
     endedAt: str
     maxSeverity: int
-    "The highest `AuditSeverity` number of any event in the flow."
+    "The highest :class:`AuditSeverity` number of any event in the flow."
     rootMissing: bool
     """`True` when AMP's index no longer holds the flow's first events, so the earliest event it holds is `root`."""
 
@@ -865,7 +883,7 @@ class AuditRootsPageResponse(TypedDict):
 
 
 class AuditTreeNode(TypedDict):
-    """One event in a flow and the events it led to, from `AuditTreeResponse.root`."""
+    """One event in a flow and the events it led to, from :attr:`AuditTreeResponse.root`."""
 
     event: AuditEvent
     children: list[AuditTreeNode]
@@ -885,7 +903,7 @@ class AuditTreeResponse(TypedDict):
 
 
 class AuditUserCount(TypedDict):
-    """One user and how many events they caused, from `AuditFacetsResponse.users`."""
+    """One user and how many events they caused, from :attr:`AuditFacetsResponse.users`."""
 
     userId: str
     name: str
@@ -893,7 +911,10 @@ class AuditUserCount(TypedDict):
 
 
 class BackupPlaceResponse(TypedDict):
-    """``GET /api/spires/{id}/backup-place``, where a spire stores new backups. Setting the place answers with the place as saved."""
+    """The datastore a spire stores new backups on, from ``GET /api/spires/{id}/backup-place``.
+
+    :meth:`SpireModule.set_spire_backup_place` answers with the datastore as AMP saved it.
+    """
 
     datastoreId: Optional[str]
     """The datastore that holds new backups, `None` to store each shard's backups on the shard's own datastore."""
@@ -906,7 +927,8 @@ class BrandingResponse(TypedDict):
     "Empty for AMP's own."
     loginHeading: str
     """The login page's heading.
-    - Empty for the web panel's own heading, in the visitor's language."""
+    - Empty when the login page shows the web panel's default heading.
+    - The default heading is in the visitor's language."""
     loginWelcomeText: str
     logoUrl: str
     defaultTheme: str
@@ -917,12 +939,12 @@ class BusExpandResponse(TypedDict):
     """``POST /api/system/bus/expand``, the message bus once it's open to other machines."""
 
     joinInfo: BusJoinInfo
-    "How to reach the bus now, as `SystemBusResponse.joinInfo` reads from then on."
+    "How to reach the bus now, as :attr:`SystemBusResponse.joinInfo` reads from then on."
     firewall: BusFirewallOutcome
 
 
 class BusFirewallOutcome(TypedDict):
-    """The port AMP opened on the host for the message bus, from `BusExpandResponse.firewall`."""
+    """The port AMP opened on the host for the message bus, from :attr:`BusExpandResponse.firewall`."""
 
     outcome: str
     """``"Open"``, ``"NotManaged"``, ``"Pending"`` or ``"WriteFailed"``."""
@@ -936,7 +958,7 @@ class BusFirewallOutcome(TypedDict):
 
 
 class BusJoinInfo(TypedDict):
-    """What another machine needs to reach the message bus, from `SystemBusResponse.joinInfo`."""
+    """What another machine needs to reach the message bus, from :attr:`SystemBusResponse.joinInfo`."""
 
     servers: list[str]
     """eg. ``["tls://127.0.0.1:4222"]``, then the machine's own network address once the bus is open to other machines."""
@@ -944,7 +966,8 @@ class BusJoinInfo(TypedDict):
     hostCandidates: list[str]
     caCert: str
     joinBlob: str
-    "Empty, even with the bus open. The join file comes from `EnrollmentModule.create_spire_enrollment`."
+    """An empty string, even with the bus open.
+    - A join file for a new machine comes from :meth:`EnrollmentModule.create_spire_enrollment`."""
 
 
 class CapabilitiesResponse(TypedDict):
@@ -952,7 +975,7 @@ class CapabilitiesResponse(TypedDict):
 
     passkeysAvailable: bool
     """If passkeys work for this request.
-    - The answer depends on the address the request came in on."""
+    - The value depends on the address the request came in on."""
     passkeyStatus: str
     """eg. ``"NotConfigured"`` (no public address set), ``"OriginMismatch"`` (not asked at that address),
     ``"IpAddressHost"`` (the public address is an IP address) or ``"Eligible"``."""
@@ -969,7 +992,8 @@ class CodedErrorResponse(TypedDict):
     """An error AMP builds itself, AMP's `ApiError`.
 
     - The body of a refusal, eg. a wrong `reauth` password or a missing setup code.
-    - A field in a reply, eg. `Snapshot.failure`.
+    - A field in a reply, eg. :attr:`SnapshotData.failure`.
+    - The raw form of a :class:`CodedError`, eg. :attr:`Snapshot.failure`.
     """
 
     code: str
@@ -978,6 +1002,32 @@ class CodedErrorResponse(TypedDict):
     """Values for the `code` translation, eg. ``{"scope": "shard"}``. Often `None`."""
     message: str
     "The English text of `code`."
+
+
+class ConsoleHistoryData(TypedDict):
+    """The raw form of a :class:`ConsoleHistory`, from ``GET /api/shards/{id}/console/history``."""
+
+    lines: list[ConsoleLineData]
+    hasMore: bool
+
+
+class ConsoleLineData(TypedDict):
+    """The raw form of a :class:`ConsoleLine`, from the shard hub's `ConsoleLine` event and :attr:`ConsoleHistoryData.lines`."""
+
+    streamId: str
+    text: str
+    timestamp: str
+    seq: int
+    kind: str
+    state: Optional[int]
+    "A :class:`ShardState` number."
+    success: Optional[bool]
+    code: Optional[str]
+    params: Optional[dict[str, str]]
+    level: Optional[str]
+    origin: Optional[str]
+    shardId: str
+    "The shard's ID, added by the library, as AMP's console line has no shard ID."
 
 
 class CredentialRequest(TypedDict):
@@ -1005,10 +1055,10 @@ class CredentialResponse(TypedDict):
     mine: bool
     "If the logged in user made it."
     username: Optional[str]
-    "`None` for anyone but the user who made it."
+    "`None` unless the logged in user made the credential."
     shardCount: Optional[int]
     """How many shards use the credential.
-    - `None` for anyone but the user who made it and a ``credentials.manage`` holder."""
+    - `None` unless the logged in user made the credential or holds ``credentials.manage``."""
     createdAt: str
     updatedAt: str
 
@@ -1045,7 +1095,7 @@ class DatastoreResponse(TypedDict):
 
 
 class DatastoreUsage(TypedDict):
-    """One datastore's disk use, from `SpireUsageResponse.datastores`."""
+    """One datastore's disk use, from :attr:`SpireUsageResponse.datastores`."""
 
     datastoreId: str
     totalUsedMb: int
@@ -1132,17 +1182,17 @@ class ExpiredPasswordRequest(TypedDict):
 
 
 class FileACLChange(TypedDict):
-    """One change `ShardModule.set_shard_file_acl` sends, as the web panel sends it."""
+    """One change :meth:`ShardModule.set_shard_file_acl` sends, as the web panel sends it."""
 
     principalId: str
-    "A user's or a role's ID, a `FilePrincipal.id`."
+    "A user's or a role's ID, a :attr:`FilePrincipal.id`."
     verb: Literal["read", "write", "delete"]
     state: Literal["allow", "deny", "inherit"]
     """``"inherit"`` clears an explicit state, so the path follows its folder again."""
 
 
 class FilePrincipal(TypedDict):
-    """A user or role and what they may do to a path, from `ShardFileACLResponse.principals`."""
+    """A user or role and what they may do to a path, from :attr:`ShardFileACLResponse.principals`."""
 
     id: str
     name: str
@@ -1151,17 +1201,18 @@ class FilePrincipal(TypedDict):
 
 
 class FileVerb(TypedDict):
-    """One action a principal may or may not take on a path, from `FilePrincipal.verbs`."""
+    """One action a principal may or may not take on a path, from :attr:`FilePrincipal.verbs`."""
 
     verb: str
     """``"read"``, ``"write"`` or ``"delete"``."""
     state: str
     """eg. ``"allow"`` or ``"deny"``."""
     explicit: bool
-    """If it's set on this path or not.
+    """If a rule on this path sets the verb's `state` or not.
     - `False` for a state inherited from the folders above."""
     source: Optional[str]
-    "The path that sets it, once `explicit`, `None` otherwise."
+    """The path whose rule sets the verb's `state`, when `explicit` is `True`.
+    - `None` when `explicit` is `False`."""
     inheritedState: str
     "What the verb falls back to once this path's own rule is cleared, from the folders above."
     inheritedSource: Optional[str]
@@ -1169,7 +1220,7 @@ class FileVerb(TypedDict):
 
 
 class FirewallGatewayRoute(TypedDict):
-    """A gateway's port AMP's system agent forwards on the front spire, from `FirewallStatus.gatewayApplied`."""
+    """A gateway's port AMP's system agent forwards on the front spire, from :attr:`FirewallStatus.gatewayApplied`."""
 
     interfaceName: str
     """The WireGuard tunnel it goes over, eg. ``"amp-7f7e2fff"``."""
@@ -1177,13 +1228,13 @@ class FirewallGatewayRoute(TypedDict):
     protocol: str
     """``"Tcp"`` or ``"Udp"``."""
     targetIp: str
-    "The shard's address on the tunnel, its gateway's `GatewayStatus.address`."
+    "The shard's address on the tunnel, its gateway's :attr:`GatewayStatus.address`."
     targetPort: int
     key: FirewallGatewayRouteKey
 
 
 class FirewallGatewayRouteKey(TypedDict):
-    """The protocol and port that tell gateway routes apart on the front spire, from `FirewallGatewayRoute.key`."""
+    """The protocol and port that tell gateway routes apart on the front spire, from :attr:`FirewallGatewayRoute.key`."""
 
     protocol: str
     """``"Tcp"`` or ``"Udp"``."""
@@ -1191,16 +1242,16 @@ class FirewallGatewayRouteKey(TypedDict):
 
 
 class FirewallPrivateNetworkStatus(TypedDict):
-    """The private networks as AMP's system agent last applied them on this spire, from `FirewallStatus.privateNetworks`.
+    """The private networks as AMP's system agent last applied them on this spire, from :attr:`FirewallStatus.privateNetworks`.
 
-    See `NetworkModule.create_private_network`.
+    See :meth:`NetworkModule.create_private_network`.
     """
 
     hubPublicKey: str
     "The WireGuard public key of this spire's private network hub."
     hubListenPort: int
     """The UDP port the hub listens on, eg. 41821.
-    - `SpireModule.get_spire_port_claims` lists the port with the `service` ``"PrivateNetworkHub"``."""
+    - :meth:`SpireModule.get_spire_port_claims` lists the port with the `service` ``"PrivateNetworkHub"``."""
     membersApplied: int
     "How many of this spire's member shards the agent has put on their networks."
     hubPeersApplied: list[str]
@@ -1215,14 +1266,14 @@ class FirewallPrivateNetworkStatus(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `RejectedGatewayRoute` alone (#3-56.2ap).
 # Every capture has `gatewayRejected` empty.
 class FirewallRejectedGatewayRoute(TypedDict):
-    """A gateway route AMP's system agent couldn't apply, from `FirewallStatus.gatewayRejected`."""
+    """A gateway route AMP's system agent couldn't apply, from :attr:`FirewallStatus.gatewayRejected`."""
 
     route: FirewallGatewayRoute
     reason: str
 
 
 class FirewallRejectedInterface(TypedDict):
-    """A WireGuard tunnel AMP's system agent couldn't bring up, from `FirewallStatus.wireGuardRejected`."""
+    """A WireGuard tunnel AMP's system agent couldn't bring up, from :attr:`FirewallStatus.wireGuardRejected`."""
 
     interface: FirewallWireGuardInterface
     reason: str
@@ -1232,7 +1283,7 @@ class FirewallRejectedInterface(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `RejectedPeer` alone (#3-56.2ap).
 # Every capture has `wireGuardPeersRejected` empty.
 class FirewallRejectedPeer(TypedDict):
-    """A WireGuard peer AMP's system agent couldn't add, from `FirewallStatus.wireGuardPeersRejected`."""
+    """A WireGuard peer AMP's system agent couldn't add, from :attr:`FirewallStatus.wireGuardPeersRejected`."""
 
     peer: FirewallWireGuardPeer
     reason: str
@@ -1241,7 +1292,7 @@ class FirewallRejectedPeer(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `RejectedPrivateNetworkEntry` alone (#3-72).
 # The captures all have `rejected` empty, networks with running members on one spire and across two spires included.
 class FirewallRejectedPrivateNetworkEntry(TypedDict):
-    """A private network entry AMP's system agent couldn't apply, from `FirewallPrivateNetworkStatus.rejected`."""
+    """A private network entry AMP's system agent couldn't apply, from :attr:`FirewallPrivateNetworkStatus.rejected`."""
 
     entry: str
     reason: str
@@ -1250,7 +1301,7 @@ class FirewallRejectedPrivateNetworkEntry(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `RejectedRule` alone (#3-56.2ap).
 # Every capture has `rejected` empty.
 class FirewallRejectedRule(TypedDict):
-    """A port AMP's system agent couldn't open, from `FirewallStatus.rejected`."""
+    """A port AMP's system agent couldn't open, from :attr:`FirewallStatus.rejected`."""
 
     rule: FirewallRule
     reason: str
@@ -1274,7 +1325,7 @@ class FirewallResponse(TypedDict):
 
 
 class FirewallRule(TypedDict):
-    """One port AMP opened, from `FirewallStatus.applied`."""
+    """One port AMP opened, from :attr:`FirewallStatus.applied`."""
 
     port: int
     protocol: str
@@ -1292,7 +1343,7 @@ class FirewallRule(TypedDict):
 
 
 class FirewallStatus(TypedDict):
-    """The firewall's state as AMP's system agent last applied it, from `FirewallResponse.status`."""
+    """The firewall's state as AMP's system agent last applied it, from :attr:`FirewallResponse.status`."""
 
     schema: int
     generation: int
@@ -1325,25 +1376,25 @@ class FirewallStatus(TypedDict):
     updatedAt: str
     stopped: bool
     """If AMP's system agent is stopped or not.
-    - `True` while the agent is stopped, which is also when `FirewallResponse.running` reads `False`."""
+    - `True` while the agent is stopped, which is also when :attr:`FirewallResponse.running` reads `False`."""
     agentVersion: str
     launchContract: int
     """The system agent's contract version, eg. 1.
-    - AMP holds back an update that needs a higher contract version, see `UpdateStatusResponse.systemAgentHold`."""
+    - AMP holds back an update that needs a higher contract version, see :attr:`UpdateStatusResponse.systemAgentHold`."""
     # TODO: Document `takesInstallerRequests` once a capture shows it `True` (#3-75).
     # The 3.0.4 captures all have it `False`, on each spire tried. AMP's OpenAPI doesn't describe it.
     takesInstallerRequests: bool
 
 
 class FirewallWireGuardInterface(TypedDict):
-    """A WireGuard tunnel's interface on the host, from `FirewallRejectedInterface.interface`."""
+    """A WireGuard tunnel's interface on the host, from :attr:`FirewallRejectedInterface.interface`."""
 
     interfaceName: str
     """eg. ``"amp-7f7e2fff"``."""
 
 
 class FirewallWireGuardInterfaceStatus(FirewallWireGuardInterface):
-    """A WireGuard tunnel AMP's system agent brought up, from `FirewallStatus.wireGuardApplied`."""
+    """A WireGuard tunnel AMP's system agent brought up, from :attr:`FirewallStatus.wireGuardApplied`."""
 
     installed: bool
 
@@ -1351,7 +1402,7 @@ class FirewallWireGuardInterfaceStatus(FirewallWireGuardInterface):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `WireGuardPeer` and `WireGuardPeerStatus` alone (#3-56.2ap).
 # Every capture has `wireGuardPeersApplied` and `wireGuardPeersRejected` empty.
 class FirewallWireGuardPeer(TypedDict):
-    """The other end of a WireGuard tunnel, from `FirewallStatus.wireGuardPeersApplied` and `FirewallRejectedPeer.peer`."""
+    """The other end of a WireGuard tunnel, from :attr:`FirewallStatus.wireGuardPeersApplied` and :attr:`FirewallRejectedPeer.peer`."""
 
     interfaceName: str
     publicKey: str
@@ -1361,7 +1412,7 @@ class FirewallWireGuardPeer(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `WithheldPortRule` alone (#3-56.2ap).
 # Every capture has `withheld` empty.
 class FirewallWithheldRule(TypedDict):
-    """A shard's port AMP left closed as it holds the number itself, from `FirewallResponse.withheld`.
+    """A shard's port AMP left closed as it holds the number itself, from :attr:`FirewallResponse.withheld`.
 
     The shard can't be reached on that port until it moves to another.
     """
@@ -1380,7 +1431,7 @@ class FirewallWithheldRule(TypedDict):
 
 
 class GatewayConflict(TypedDict):
-    """A shard port that clashes on the front spire, from `GatewayPreflightResponse.conflicts`.
+    """A shard port that clashes on the front spire, from :attr:`GatewayPreflightResponse.conflicts`.
 
     A gateway maps the shard's ports one to one onto the front spire, so it is the shard's port that has to move.
     """
@@ -1418,9 +1469,11 @@ class GatewayPreflightResponse(TypedDict):
     # TODO: Drop the field doc once AMP's preflight checks what the create checks (U20b, U20c).
     # As of AMP 3.0.1 it still sends no conflicts for gateways the create refuses.
     conflicts: list[GatewayConflict]
-    """The shard's ports a publication on the front spire already holds. The shard's own ports there aren't
-    conflicts. Empty even for a gateway `NetworkModule.create_gateway` refuses, see
-    `NetworkModule.preflight_gateway`."""
+    """The shard's ports that a publication on the front spire already holds.
+    - A publication of the shard's own ports isn't a conflict.
+    - Run :meth:`NetworkModule.preflight_gateway` before :meth:`NetworkModule.create_gateway` to see these conflicts.
+    - An empty list doesn't mean :meth:`NetworkModule.create_gateway` will accept the gateway, as the preflight skips
+      most of the create's checks."""
 
 
 class GatewayRequest(TypedDict):
@@ -1433,7 +1486,7 @@ class GatewayRequest(TypedDict):
 class GatewayResponse(TypedDict):
     """One gateway from ``GET /api/networking/gateways``.
 
-    Making a gateway answers with a `GatewayResponse` too (201).
+    Making a gateway answers with a :class:`GatewayResponse` too (201).
     A gateway is a shard's route over a WireGuard tunnel between its spire and a front spire.
     """
 
@@ -1445,28 +1498,33 @@ class GatewayResponse(TypedDict):
     enabled: bool
     egressAllowList: list[str]
     """The private IPv4 networks the shard may reach through the front spire, eg. ``["192.168.4.0/24"]``. See
-    `NetworkModule.set_gateway_egress`. Empty for the internet only."""
+    :meth:`NetworkModule.set_gateway_egress`. Empty for the internet only."""
     createdAt: str
     status: Optional[GatewayStatus]
-    "`None` when the gateway is new. The list fills in the status once AMP has set the route up."
+    """`None` for the first seconds after the gateway is made.
+    - :meth:`NetworkModule.get_gateways` returns the status once AMP starts setting up the route."""
     # TODO: Reword the field doc once a running shard routes without a restart (U26e).
     # As of AMP 3.0.2 a shard that was running still routes only after it restarts.
     runningWithoutRoute: bool
-    "If the shard was running before the route existed, so it routes only once it restarts."
+    """If the shard has to restart before its traffic goes through the gateway or not.
+    - `True` for a shard that was running as AMP made the route."""
 
 
 class GatewayStatus(TypedDict):
-    """A gateway's state, from `GatewayResponse.status`."""
+    """A gateway's state, from :attr:`GatewayResponse.status`."""
 
     bindingId: str
     "The gateway's `id`."
     state: str
-    """As AMP sends it, a `GatewayState` value, eg. ``"Active"``. `GatewayState(state)` gives the member."""
+    """As AMP sends it, a :class:`GatewayState` value, eg. ``"Active"``. `GatewayState(state)` gives the enum member."""
+    # TODO: Check a `None` address once a capture shows one (#3-56.2o).
+    # AMP's OpenAPI `ShardGatewayBindingStatus` allows `null`, and every captured status had the address.
     address: Optional[str]
-    """The shard's address on the tunnel, eg. ``"10.83.0.10"``, `None` until AMP gives the shard an address.
-    - AMP sends the address from the first status."""
+    """The shard's address on the tunnel, eg. ``"10.83.0.10"``.
+    - `None` until AMP gives the shard an address.
+    - AMP gives the shard its address before the gateway's first status."""
     error: Optional[str]
-    """Why it's at `GatewayState.fault`, eg. ``"The tunnel this server routes over is not up."``."""
+    """Why it's at :attr:`GatewayState.fault`, eg. ``"The tunnel this server routes over is not up."``."""
     updatedAt: str
 
 
@@ -1482,7 +1540,7 @@ class HealthStatusResponse(TypedDict):
     phase: str
     message: Optional[str]
     """A translation key, eg. ``"auth.setup.joining.awaitingApproval"`` while a joining machine waits for
-    `EnrollmentModule.approve_spire_enrollment`."""
+    :meth:`EnrollmentModule.approve_spire_enrollment`."""
     preview: Optional[PreviewStatus]
     "Set on a preview build."
     messageParams: Optional[dict[str, str]]
@@ -1494,7 +1552,7 @@ class HealthStatusResponse(TypedDict):
 # TODO: Check against a live capture; typed from AMP 3.0.4's OpenAPI `HiddenDeletedShards` alone (#3-75).
 # It needs a deleted shard the logged in user can't view. The captures were all read as the admin, with `hiddenDeleted` empty.
 class HiddenDeletedShards(TypedDict):
-    """The deleted shards of one datastore the logged in user can't view, from `SpireUsageResponse.hiddenDeleted`."""
+    """The deleted shards of one datastore the logged in user can't view, from :attr:`SpireUsageResponse.hiddenDeleted`."""
 
     datastoreId: str
     count: int
@@ -1503,13 +1561,14 @@ class HiddenDeletedShards(TypedDict):
 
 
 class HTTPSCheck(TypedDict):
-    """One check from `HTTPSCheckResponse.checks`."""
+    """One check from :attr:`HTTPSCheckResponse.checks`."""
 
     key: str
-    "Which check it is. AMP's values for it aren't documented."
+    """The check's fixed name, which the web panel shows as the check's label.
+    - AMP's docs don't list the names a check can have."""
     state: str
-    """As AMP sends it, a `HTTPSCheckState` value, eg. ``"Done"`` or ``"Failed"``. `HTTPSCheckState(state)` gives the
-    member."""
+    """As AMP sends it, a :class:`HTTPSCheckState` value, eg. ``"Done"`` or ``"Failed"``. `HTTPSCheckState(state)` gives the
+    enum member."""
     code: Optional[str]
     """A translation key for the result, eg. ``"https.check.resolved"`` or ``"https.check.addressMismatch"``."""
     params: Optional[dict[str, str]]
@@ -1553,7 +1612,7 @@ class HTTPSStateResponse(TypedDict):
     """``GET /api/https``, the panel's HTTPS setup. Setting and clearing the own proxy answer with it too."""
 
     mode: str
-    """``"none"``, ``"managed"`` (AMP's own HTTPS, through Caddy) or ``"ownProxy"`` (`HTTPSModule.set_own_proxy`)."""
+    """``"none"``, ``"managed"`` (AMP's own HTTPS, through Caddy) or ``"ownProxy"`` (:meth:`HTTPSModule.set_own_proxy`)."""
     hostName: Optional[str]
     url: Optional[str]
     certificateVerified: bool
@@ -1570,7 +1629,7 @@ class HTTPSStateResponse(TypedDict):
     ipv6Address: Optional[str]
     "A public IPv6 address of the machine's, `None` when the machine has no public IPv6 address."
     trustedProxies: list[str]
-    "The reverse proxies AMP takes forwarded headers from, set by `HTTPSModule.set_own_proxy`."
+    "The reverse proxies AMP takes forwarded headers from, set by :meth:`HTTPSModule.set_own_proxy`."
     serveFrontend: bool
     "If AMP serves the web app as well as its API or not."
     running: bool
@@ -1592,7 +1651,7 @@ class HubTokenResponse(TypedDict):
 class InviteAcceptedResponse(TypedDict):
     """``POST /api/invites/accept``, which needs no session. It makes the account and logs it in.
 
-    The token is a live session for the new user, like `TokenResponse`.
+    The token is a live session for the new user, like :class:`TokenResponse`.
     """
 
     token: str
@@ -1637,7 +1696,9 @@ class InviteResponse(TypedDict):
     displayName: Optional[str]
     roleIds: list[str]
     createdByName: Optional[str]
-    "The name of the admin who made or last rearmed the invite, `None` when AMP didn't record the admin."
+    """The name of the admin who made the invite, or who last gave the invite a new code with
+    :meth:`AccountModule.rearm_invite`.
+    - `None` when AMP didn't record the admin."""
     createdAt: str
     expiresAt: str
     accepted: bool
@@ -1647,12 +1708,12 @@ class InviteResponse(TypedDict):
 
 
 class InviteTokenResponse(TypedDict):
-    """``POST /api/invites`` (201) and ``POST /api/invites/{id}/rearm``."""
+    """``POST /api/invites`` (201) and ``POST /api/invites/{id}/rearm``, an invite with its code."""
 
     invite: InviteResponse
     token: str
     """The invite code to hand to the new user.
-    - A rearm makes the old code stop working."""
+    - :meth:`AccountModule.rearm_invite` gives the invite a new code, and the old code stops working."""
 
 
 class LicenceAgreementResponse(TypedDict):
@@ -1666,11 +1727,11 @@ class LicenceAgreementResponse(TypedDict):
     markdown: str
     "The terms, as Markdown."
     hash: str
-    "The `agreementHash` a `LicenceTermsAcceptance` sends back."
+    "The `agreementHash` a :class:`LicenceTermsAcceptance` sends back."
     fallbackFrom: Optional[str]
     """The language asked for when AMP had to send English instead, eg. ``"fr"``."""
     attestation: str
-    "The sentence the person accepting the terms agrees to, sent back in a `LicenceTermsAcceptance`."
+    "The sentence the person accepting the terms agrees to, sent back in a :class:`LicenceTermsAcceptance`."
 
 
 class LicenceQueryResponse(TypedDict):
@@ -1695,7 +1756,7 @@ class LicenceQueryResponse(TypedDict):
 
 
 class LicenceResponse(TypedDict):
-    """One licence from `LicenceStatusResponse.licences`, or the one ``POST /api/licence`` activated (201)."""
+    """One licence from :attr:`LicenceStatusResponse.licences`, or the one ``POST /api/licence`` activated (201)."""
 
     spireId: str
     "The spire the licence is active on."
@@ -1747,10 +1808,10 @@ class LicenceStatusResponse(TypedDict):
 
 
 class LicenceTermsAcceptance(TypedDict):
-    """The terms acceptance `LicenceModule.activate_licence` and `LicenceModule.accept_licence_terms` send.
+    """The terms acceptance :meth:`LicenceModule.activate_licence` and :meth:`LicenceModule.accept_licence_terms` send.
 
-    Its keys come from the web panel's code. AMP's checks on `LicenceModule.accept_licence_terms` require `agreementHash`,
-    `attestation` and `locale`, not `termsVersion` or `clickedAt`. Fill it from `LicenceAgreementResponse`.
+    Its keys come from the web panel's code. AMP's checks on :meth:`LicenceModule.accept_licence_terms` require `agreementHash`,
+    `attestation` and `locale`, not `termsVersion` or `clickedAt`. Fill it from :class:`LicenceAgreementResponse`.
     """
 
     termsVersion: int
@@ -1771,6 +1832,34 @@ class LicenceTermsRequest(LicenceTermsAcceptance):
     key: str
 
 
+class LifecycleEventData(TypedDict):
+    """The raw form of a :class:`LifecycleEvent`, from the shard hub's `Lifecycle` event."""
+
+    eventId: str
+    shardId: str
+    tenantId: str
+    kind: int
+    "A :class:`LifecycleKind` number."
+    state: Optional[int]
+    "A :class:`ShardState` number."
+    progressPercent: Optional[int]
+    gatewayPublicKey: Optional[str]
+    taskId: Optional[str]
+    stageIndex: Optional[int]
+    totalStages: Optional[int]
+    subTask: Optional[str]
+    version: Optional[str]
+    sleepAvailable: Optional[bool]
+    agentVersion: Optional[str]
+    success: Optional[bool]
+    message: Optional[str]
+    messageCode: Optional[str]
+    messageParams: Optional[dict[str, str]]
+    inConsole: Optional[bool]
+    onlyIf: Optional[int]
+    timestamp: str
+
+
 class LoginRequest(TypedDict):
     """The body of ``POST /api/auth/login``."""
 
@@ -1780,7 +1869,7 @@ class LoginRequest(TypedDict):
 
 
 class MessageBusService(TypedDict):
-    """The message bus's own process, from `MessageBusStatsResponse.service`, as the record it leaves says.
+    """The message bus's own process, from :attr:`MessageBusStatsResponse.service`, as the record it leaves says.
 
     The fields AMP reads from that record are `None` while there's none, `condition` ``"Absent"``.
     """
@@ -1807,18 +1896,21 @@ class MessageBusService(TypedDict):
 class MessageBusStatsResponse(TypedDict):
     """``GET /api/support/message-bus-stats``, the NATS message bus's figures.
 
-    With no connection to the bus, AMP answers with a shell, without an error. In the shell, `state` isn't ``"Open"``,
-    and the server's details, figures and `service` are `None`.
+    With no connection to the message bus, AMP answers with empty fields, without an error.
+    - `state` isn't ``"Open"``.
+    - `serverId`, `serverName` and `serverVersion` are `None`.
+    - `rttMs`, `jsStorageBytes`, `jsApiTotal` and `jsApiErrors` are `None`.
+    - `service` is `None`.
     """
 
     state: str
     """``"Open"``, ``"Closed"``, ``"Reconnecting"`` and the like."""
     serverId: Optional[str]
-    "The first 8 characters of the server's ID."
+    "The first 8 characters of the message bus's ID."
     serverName: Optional[str]
     serverVersion: Optional[str]
     clusterName: Optional[str]
-    "`None` for a server that isn't in a cluster."
+    "`None` when the message bus isn't in a cluster."
     rttMs: Optional[float]
     "Measured on the call."
     jetStreamAvailable: bool
@@ -1855,7 +1947,7 @@ class MonitoringThresholdsResponse(TypedDict):
 
 
 class NetworkAdvisory(TypedDict):
-    """A warning from AMP's system agent about the host, from `FirewallStatus.advisories`."""
+    """A warning from AMP's system agent about the host, from :attr:`FirewallStatus.advisories`."""
 
     code: str
     """A dotted translation key, eg. ``"networking.agent.advisory.nftablesOtherTables"``."""
@@ -1864,7 +1956,7 @@ class NetworkAdvisory(TypedDict):
 
 
 class NetworkProbe(TypedDict):
-    """How the panel's machine reaches the internet, from `SetupNetworkResponse.probe`."""
+    """How the panel's machine reaches the internet, from :attr:`SetupNetworkResponse.probe`."""
 
     type: str
     """``"Unknown"``, ``"Direct"``, ``"Nat"`` or ``"Cgnat"``. AMP's docs say game servers behind ``"Nat"`` need a port
@@ -1875,12 +1967,48 @@ class NetworkProbe(TypedDict):
     "The machine's public address, `None` when AMP couldn't work the address out."
 
 
+class NetworkStatusData(TypedDict):
+    """The raw form of a :class:`NetworkStatus`, from the spire hub's `NetworkStatus` event.
+
+    AMP sends the status as a JSON string with PascalCase keys, and the library adds `kind`. Each `kind` sends its own
+    keys.
+    """
+
+    kind: str
+    """``"publication"``, ``"tunnel"`` or ``"gateway"``."""
+    PublicationId: NotRequired[str]
+    "On a publication."
+    TunnelId: NotRequired[str]
+    "On a tunnel."
+    BindingId: NotRequired[str]
+    "On a gateway."
+    State: NotRequired[str]
+    "A :class:`PublicationState` name on a publication, or a :class:`GatewayState` name on a gateway."
+    TargetSpireId: NotRequired[str]
+    "On a publication."
+    ResolvedPort: NotRequired[int]
+    "On a publication."
+    TunnelPhase: NotRequired[Optional[str]]
+    "On a publication."
+    Up: NotRequired[bool]
+    "On a tunnel."
+    RttMs: NotRequired[float]
+    "On a tunnel."
+    Phase: NotRequired[str]
+    "On a tunnel."
+    Address: NotRequired[str]
+    "On a gateway."
+    FaultSpireId: NotRequired[Optional[str]]
+    "On a publication and a tunnel."
+    Error: Optional[str]
+
+
 class PanelUpdateResponse(TypedDict):
     """``POST /api/updates/apply``, the panel's update to a newer AMP."""
 
     taskId: str
-    """The update's task, which can't be followed: `TaskModule.get_task` answers 404 for the task, before the panel
-    restarts and after. Watch `PlatformModule.get_health_status` instead."""
+    """The update's task, which can't be followed: :meth:`TaskModule.get_task` answers 404 for the task, before the panel
+    restarts and after. Watch :meth:`PlatformModule.get_health_status` instead."""
 
 
 class PasskeyFlowResponse(TypedDict):
@@ -1972,7 +2100,7 @@ class PasswordPolicyResponse(TypedDict):
 
 
 class PermissionNode(TypedDict):
-    """One permission AMP knows about, from `PermissionsResponse.catalog`."""
+    """One permission AMP knows about, from :attr:`PermissionsResponse.catalog`."""
 
     node: str
     "eg. ``power.start``."
@@ -1987,7 +2115,9 @@ class PermissionsResponse(TypedDict):
     """``GET /api/me/permissions``, the session user's grants plus the whole permission catalog."""
 
     grants: list[str]
-    "``>`` is every permission (the admin). A user with no roles has no grants."
+    """The permissions the logged in user holds.
+    - ``">"`` stands for every permission, which the admin holds.
+    - Empty when the logged in user has no roles."""
     catalog: list[PermissionNode]
     roleIds: list[str]
 
@@ -1997,7 +2127,7 @@ class PlatformWarningResponse(TypedDict):
 
     id: str
     """The warning's code and its params joined, eg. ``"platform.warning.ipv6BlackHoled|vm5"``.
-    - `PlatformModule.acknowledge_platform_warning` takes this ID."""
+    - :meth:`PlatformModule.acknowledge_platform_warning` takes this ID."""
     code: str
     """A dotted key, eg. ``"platform.warning.ipv6BlackHoled"``."""
     params: dict[str, str]
@@ -2009,10 +2139,11 @@ class PlatformWarningResponse(TypedDict):
 
 
 class PortClaimFreePorts(TypedDict):
-    """The lowest free port for each protocol on a spire, from `PortClaimsResponse.freePorts`.
+    """The lowest free port for each protocol on a spire, from :attr:`PortClaimsResponse.freePorts`.
 
-    Each port starts a block of `consecutive_ports` free ports, the number `SpireModule.get_spire_port_claims` was
-    called with. A protocol with no free block of that size reads `None`.
+    - Each port is the first of a block of free ports in a row.
+    - The block's size is the `consecutive_ports` given to :meth:`SpireModule.get_spire_port_claims`.
+    - A protocol with no free block of that size reads `None`.
     """
 
     TCP: Optional[int]
@@ -2022,10 +2153,11 @@ class PortClaimFreePorts(TypedDict):
 
 
 class PortClaimResponse(TypedDict):
-    """One port something holds on a spire, from `PortClaimsResponse.claims`."""
+    """One port something holds on a spire, from :attr:`PortClaimsResponse.claims`."""
 
     kind: str
-    """eg. ``"SpireService"`` or ``"Publication"``. A publication of a block claims each port of the block."""
+    """What holds the port, eg. ``"SpireService"`` or ``"Publication"``.
+    - A publication of a block of ports claims each port of the block."""
     port: int
     protocol: str
     """eg. ``"Both"``."""
@@ -2033,7 +2165,7 @@ class PortClaimResponse(TypedDict):
     holderName: Optional[str]
     """The shard's name on a shard's claim, eg. a publication's. `None` on AMP's own services, which `service` names."""
     service: Optional[str]
-    """Which of AMP's own listeners holds the port, as `FirewallWithheldRule.kind` names them, eg. ``"Panel"`` or
+    """Which of AMP's own listeners holds the port, as :attr:`FirewallWithheldRule.kind` names them, eg. ``"Panel"`` or
     ``"WireGuardTunnel"``.
     - `None` on a shard's claim, eg. a publication's."""
 
@@ -2048,8 +2180,35 @@ class PortClaimsResponse(TypedDict):
     freePorts: PortClaimFreePorts
 
 
+class PreferencesData(TypedDict):
+    """The raw form of a :class:`Preferences`, from ``GET /api/users/me/preferences``."""
+
+    theme: Optional[str]
+    locale: Optional[str]
+    favouriteAppSlugs: list[str]
+    pinnedShardIds: list[str]
+    notifyOnStateChange: Optional[bool]
+    notifyOnUpdateAvailable: Optional[bool]
+    compactShardHeader: Optional[bool]
+    hideUnroutedShards: Optional[bool]
+    hidePrivatePorts: Optional[bool]
+    fileDetailsWidth: Optional[int]
+    ampExperience: Optional[str]
+    "A :class:`UserExperienceLevel` name."
+    showTutorials: Optional[bool]
+    tutorialPromptDismissed: Optional[bool]
+    tutorialsCompleted: list[str]
+    accessibilityHintsEnabled: Optional[bool]
+    onboardingCompleted: Optional[bool]
+    reducedMotion: Optional[bool]
+    analyticsEnabled: Optional[bool]
+    streamerMode: Optional[bool]
+    timeFormat: Optional[str]
+    "A :class:`TimeFormat` name."
+
+
 class PreviewStatus(TypedDict):
-    """The preview build's countdown in `HealthStatusResponse`."""
+    """The preview build's countdown in :class:`HealthStatusResponse`."""
 
     expiresAt: str
     daysRemaining: Optional[int]
@@ -2064,7 +2223,7 @@ class PreviewStatus(TypedDict):
 
 
 class PreviewUpdate(TypedDict):
-    """The preview build's update check in `PreviewStatus`."""
+    """The preview build's update check in :class:`PreviewStatus`."""
 
     state: str
     """``"current"``, ``"available"``, ``"installing"`` (an expired build putting the newer one in place) or ``"failed"``."""
@@ -2076,7 +2235,10 @@ class PreviewUpdate(TypedDict):
 
 
 class Principal(TypedDict):
-    """Who or what did something, from a running task or an audit event."""
+    """Who or what did something, from a running task or an audit event.
+
+    The raw form of a :class:`TaskPrincipal`, from :attr:`RunningTaskData.principal` and :attr:`RunningTaskData.rootPrincipal`.
+    """
 
     kind: int
     "eg. 0 for a user and 1 for AMP itself."
@@ -2089,7 +2251,7 @@ class Principal(TypedDict):
 
 
 class PrivateNetworkMember(TypedDict):
-    """A shard in a private network, from `PrivateNetworkResponse.members`."""
+    """A shard in a private network, from :attr:`PrivateNetworkResponse.members`."""
 
     shardId: str
     shardName: str
@@ -2104,22 +2266,22 @@ class PrivateNetworkMember(TypedDict):
     running: bool
     "If the shard is running or not."
     restartToApply: bool
-    """If the shard's current run started without this membership or not.
-    - The shard joins the network at its next start, eg. a restart."""
+    """`True` when the shard has to start again before the membership takes effect.
+    - :meth:`NetworkModule.add_private_network_member` says when a member has to start again."""
 
 
 class PrivateNetworkPath(TypedDict):
-    """How one spire reaches another spire with members of the same network, from `PrivateNetworkSpireStatus.paths`."""
+    """How one spire reaches another spire with members of the same network, from :attr:`PrivateNetworkSpireStatus.paths`."""
 
     peerSpireId: str
-    "The other spire."
+    "The peer spire the path leads to, from the reporting spire :attr:`PrivateNetworkSpireStatus.spireId`."
     kind: str
-    """As AMP sends it, a `PrivateNetworkPathKind` value, eg. ``"Direct"``. `PrivateNetworkPathKind(kind)` gives the
-    member."""
+    """As AMP sends it, a :class:`PrivateNetworkPathKind` value, eg. ``"Direct"``. `PrivateNetworkPathKind(kind)` gives the
+    enum member."""
     tunnelId: Optional[str]
-    "The tunnel the reporting spire sends on, see `NetworkModule.get_tunnels`. `None` when there's no path."
+    "The tunnel the reporting spire sends on, see :meth:`NetworkModule.get_tunnels`. `None` when there's no path."
     viaSpireId: Optional[str]
-    """The entry node in between, on a `PrivateNetworkPathKind.via_entry_node` path.
+    """The entry node in between, on a :attr:`PrivateNetworkPathKind.via_entry_node` path.
     - `None` on any other path."""
     up: bool
     "If the tunnel the path sends on is up or not."
@@ -2131,20 +2293,20 @@ class PrivateNetworkResponse(TypedDict):
     id: str
     name: str
     label: str
-    """The network's part of each member's `PrivateNetworkMember.hostName`, made from `name`, eg. ``"my-net"``."""
+    """The network's part of each member's :attr:`PrivateNetworkMember.hostName`, made from `name`, eg. ``"my-net"``."""
     subnet: str
     """The network's /24, eg. ``"10.84.0.0/24"``."""
     createdAt: str
     members: list[PrivateNetworkMember]
     "The member shards, sorted by name."
     statuses: list[PrivateNetworkSpireStatus]
-    """Each spire's view of the paths between the spires with members, as far as the spires have reported.
+    """The paths between the spires that host members, as each spire has reported its own paths.
     - Empty until a member runs on the network, eg. a member added while running joins only at its next start.
     - A network on one spire lists that spire with no `paths`."""
 
 
 class PrivateNetworkSpireStatus(TypedDict):
-    """One spire's view of a private network's paths, from `PrivateNetworkResponse.statuses`."""
+    """One spire's view of a private network's paths, from :attr:`PrivateNetworkResponse.statuses`."""
 
     networkId: str
     spireId: str
@@ -2210,13 +2372,13 @@ class PublicationRequest(TypedDict):
 class PublicationResponse(TypedDict):
     """One public port forward from ``GET /api/networking/publications``.
 
-    Making or changing a publication answers with a `PublicationResponse` too.
+    Making or changing a publication answers with a :class:`PublicationResponse` too.
     """
 
     id: str
     frontSpireId: str
     """The spire players connect to.
-    - The shard's own spire works too."""
+    - The front spire can be the shard's own spire, which forwards the public port to the shard without a tunnel."""
     publicPort: int
     "The public port, the first of the block for a shard port with a `range` over 1."
     range: int
@@ -2231,16 +2393,17 @@ class PublicationResponse(TypedDict):
     # TODO: Drop the last sentence once AMP answers a change with the new status (U26c).
     # As of AMP 3.0.1 a publication turned off is still answered with its old `Active` status.
     status: Optional[PublicationStatus]
-    """`None` when the publication is new. The list fills in the status once AMP has checked the forward. A change's
-    reply can carry the old status."""
+    """`None` for the first seconds after the publication is made.
+    - :meth:`NetworkModule.get_publications` returns the status once AMP starts setting up the forward.
+    - The reply of :meth:`NetworkModule.update_publication` can carry the old status."""
 
 
 class PublicationStatus(TypedDict):
-    """A port forward's state, from `PublicationResponse.status`."""
+    """A port forward's state, from :attr:`PublicationResponse.status`."""
 
     publicationId: str
     state: str
-    """As AMP sends it, a `PublicationState` value, eg. ``"Active"``. `PublicationState(state)` gives the member."""
+    """As AMP sends it, a :class:`PublicationState` value, eg. ``"Active"``. `PublicationState(state)` gives the enum member."""
     targetSpireId: str
     "The shard's spire; all zeros while the forward is disabled."
     resolvedPort: int
@@ -2250,7 +2413,7 @@ class PublicationStatus(TypedDict):
     bytesOut: int
     activeFlows: int
     tunnelPhase: Optional[str]
-    """The tunnel's `TunnelStatus.phase` through another spire, eg. ``"Provisioning"`` or ``"AgentRejected"``.
+    """The tunnel's :attr:`TunnelStatus.phase` through another spire, eg. ``"Provisioning"`` or ``"AgentRejected"``.
     - `None` once the tunnel is active."""
     faultSpireId: Optional[str]
     "The spire at fault, with `error` saying why."
@@ -2336,6 +2499,60 @@ class RoleUpdateRequest(TypedDict):
     permissions: NotRequired[list[str]]
 
 
+class RunningSubTaskData(TypedDict):
+    """The raw form of a :class:`RunningSubTask`, from :attr:`RunningTaskData.subTasks`."""
+
+    name: str
+    nameCode: Optional[str]
+    progressPercent: int
+    isIndeterminate: bool
+    message: Optional[str]
+    messageCode: Optional[str]
+    messageParams: Optional[dict[str, str]]
+    state: int
+    "A :class:`TaskState` number."
+    targetId: Optional[str]
+
+
+class RunningTaskData(TypedDict):
+    """The raw form of a :class:`RunningTask`, from the tasks hub's `TaskUpsert` event and ``GET /api/running-tasks``."""
+
+    id: str
+    tenantId: str
+    type: str
+    name: str
+    nameCode: Optional[str]
+    nameParams: Optional[dict[str, str]]
+    message: Optional[str]
+    messageCode: Optional[str]
+    messageParams: Optional[dict[str, str]]
+    progressPercent: int
+    isIndeterminate: bool
+    state: int
+    "A :class:`TaskState` number."
+    isCancellable: bool
+    isPrimary: bool
+    principal: Principal
+    visibility: int
+    targetType: str
+    targetId: str
+    correlationId: WrappedID
+    causationActionId: Optional[WrappedID]
+    actionId: WrappedID
+    origin: int
+    rootPrincipal: Principal
+    ownerSpireId: str
+    runId: str
+    subTasks: list[RunningSubTaskData]
+    startedAt: str
+    completedAt: Optional[str]
+    cancellationRequestedAt: Optional[str]
+    updatedAt: str
+    isTerminal: bool
+    staleInSeconds: Optional[int]
+    expiresInSeconds: Optional[int]
+
+
 class ScheduleCatalogResponse(TypedDict):
     """``GET /api/shards/{id}/schedules/catalog``, the triggers and tasks a shard's schedules can use."""
 
@@ -2346,7 +2563,7 @@ class ScheduleCatalogResponse(TypedDict):
 
 
 class ScheduleCatalogTask(TypedDict):
-    """A task a schedule step can run, from `ScheduleCatalogResponse.tasks`."""
+    """A task a schedule step can run, from :attr:`ScheduleCatalogResponse.tasks`."""
 
     id: str
     """The step's `taskType`, eg. ``"power.restart"`` or ``"app.consoleSend"``."""
@@ -2358,7 +2575,7 @@ class ScheduleCatalogTask(TypedDict):
 
 
 class ScheduleCatalogTrigger(TypedDict):
-    """An event a schedule can wait for, from `ScheduleCatalogResponse.triggers`."""
+    """An event a schedule can wait for, from :attr:`ScheduleCatalogResponse.triggers`."""
 
     id: str
     """The trigger's `eventType`, eg. ``"player.joined"``."""
@@ -2384,7 +2601,7 @@ class ScheduleCondition(TypedDict):
 
 
 class ScheduleDefinition(TypedDict):
-    """A schedule as it was saved, from `ShardScheduleResponse.definition`."""
+    """A schedule as it was saved, from :attr:`ShardScheduleResponse.definition`."""
 
     id: str
     tenantId: str
@@ -2415,11 +2632,32 @@ class ScheduleEmit(TypedDict):
     description: str
 
 
+class ScheduleExecutionData(TypedDict):
+    """The raw form of a :class:`ScheduleExecution`, from the shard hub's `ScheduleRun` event and a schedule's history."""
+
+    id: str
+    scheduleId: str
+    tenantId: str
+    shardId: str
+    eventPayload: Optional[str]
+    canonicalFireTime: str
+    timeout: str
+    queuedAt: str
+    startedAt: str
+    completedAt: Optional[str]
+    status: str
+    attemptNumber: int
+    workerNode: Optional[str]
+    error: Optional[CodedErrorResponse]
+    stepOutcomes: list[ScheduleStepOutcome]
+    duration: Optional[str]
+
+
 class ScheduleRefusal(TypedDict):
-    """A step AMP refused and skipped on a schedule's latest run, from `ScheduleStatus.refusal`.
+    """A step AMP refused and skipped on a schedule's latest run, from :attr:`ScheduleStatus.refusal`.
 
     - eg. a webhook to a private network address, when the schedule's owner lacks ``webhooks.internal``.
-    - The refused step's outcome in `ScheduleExecution.step_outcomes` reads ``"Skipped"``, and its `detail` holds
+    - The refused step's outcome in :attr:`ScheduleExecution.step_outcomes` reads ``"Skipped"``, and its `detail` holds
       the notice.
     - The rest of the run carries on, and the run still reads ``"Succeeded"``.
     - The refusal is audited once.
@@ -2434,7 +2672,7 @@ class ScheduleRefusal(TypedDict):
 
 
 class ScheduleRetryPolicy(TypedDict):
-    """How a schedule tries again after a failed run, from `ScheduleDefinition.retryPolicy`."""
+    """How a schedule tries again after a failed run, from :attr:`ScheduleDefinition.retryPolicy`."""
 
     maxAttempts: int
     initialDelay: str
@@ -2448,11 +2686,11 @@ class ScheduleRunResponse(TypedDict):
     """``POST /api/shards/{id}/schedules/{id}/run`` (202)."""
 
     executionId: str
-    "The run's `id` in `ScheduleExecution`."
+    "The run's `id` in :class:`ScheduleExecution`."
 
 
 class ScheduleStatus(TypedDict):
-    """How a schedule's last run went, from `ShardScheduleResponse.status`."""
+    """How a schedule's last run went, from :attr:`ShardScheduleResponse.status`."""
 
     scheduleId: str
     lastRunAt: str
@@ -2471,7 +2709,7 @@ class ScheduleStatus(TypedDict):
     """Why AMP turned the schedule off, eg. ``"schedule.notice.ownerSuspended"``, `None` while AMP hasn't.
     - The suspended owner's name is `user` in the notice's `params`.
     - AMP turns the schedule off at its first timed run after the owner is suspended. That run reads ``"Failed"`` with
-      the same notice as `lastError`, and the schedule's `ScheduleDefinition.enabled` reads `False`.
+      the same notice as `lastError`, and the schedule's :attr:`ScheduleDefinition.enabled` reads `False`.
     - The schedule stays off until someone who can manage the shard's schedules turns the schedule back on."""
     refusal: Optional[ScheduleRefusal]
     "A step AMP refused and skipped on the latest run, `None` when it refused none."
@@ -2517,7 +2755,7 @@ ScheduleStep = TypedDict(
 
 
 class ScheduleStepOutcome(TypedDict):
-    """How one step of a run went, from `ScheduleExecution.step_outcomes`."""
+    """The raw form of a :class:`ScheduleStepResult`, how one step of a run went, from :attr:`ScheduleExecutionData.stepOutcomes`."""
 
     stepId: str
     "The step's `id`, as AMP gave it when the schedule was saved."
@@ -2541,22 +2779,22 @@ class ScheduleStepOutcome(TypedDict):
 class ScheduleSwitchCase(TypedDict):
     """One case of a ``"switch"`` step, from its `cases`.
 
-    - A case can use any `ScheduleCondition.operator`, eg. ``"Contains"`` or ``"GreaterThan"``.
+    - A case can use any :attr:`ScheduleCondition.operator`, eg. ``"Contains"`` or ``"GreaterThan"``.
     - A case has no `id`, unlike a step.
-    - The ``"switch"`` step's `ScheduleStepOutcome.detail` names the case that matched, as
+    - The ``"switch"`` step's :attr:`ScheduleStepResult.detail` names the case that matched, as
       ``"schedule.journal.caseMatched"``. The `detail`'s `params` hold `n`, the case's place in `cases` as a string
       counted from 1, eg. ``{"n": "2"}``.
     """
 
     operator: str
-    "A `ScheduleCondition.operator`."
+    "A :attr:`ScheduleCondition.operator`."
     comparand: str
     steps: list[ScheduleStep]
     "What runs when it matches."
 
 
 class ScheduleTaskParameter(TypedDict):
-    """A value a schedule task takes, from `ScheduleCatalogTask.parameters`."""
+    """A value a schedule task takes, from :attr:`ScheduleCatalogTask.parameters`."""
 
     name: str
     """eg. ``"command"`` for ``"app.consoleSend"``."""
@@ -2574,9 +2812,9 @@ class ScheduleTaskParameter(TypedDict):
 
 
 class ScheduleTrigger(TypedDict):
-    """When a schedule runs, from `ScheduleDefinition.trigger`.
+    """When a schedule runs, from :attr:`ScheduleDefinition.trigger`.
 
-    `ShardModule.create_shard_schedule` takes the same shape.
+    :meth:`ShardModule.create_shard_schedule` takes the same shape.
     Each `type` uses its own keys: ``"interval"`` takes `interval`, ``"cron"`` takes `expression` and `timeZoneId`,
     and ``"event"`` takes `eventType`.
     """
@@ -2592,11 +2830,11 @@ class ScheduleTrigger(TypedDict):
     timeZoneId: NotRequired[str]
     """eg. ``"UTC"``."""
     eventType: NotRequired[str]
-    """A `ScheduleCatalogTrigger.id`, eg. ``"player.joined"``."""
+    """A :attr:`ScheduleCatalogTrigger.id`, eg. ``"player.joined"``."""
 
 
 class ScheduleWithheld(TypedDict):
-    """A step parameter AMP hides from the caller, from `ShardScheduleResponse.withheld`, eg. a webhook's `url`."""
+    """A step parameter AMP hides from the caller, from :attr:`ShardScheduleResponse.withheld`, eg. a webhook's `url`."""
 
     stepId: str
     parameter: str
@@ -2610,14 +2848,14 @@ class SecondFactorRequest(LoginRequest):
 
 
 class SettingAction(TypedDict):
-    """A button from `SettingsManifestResponse.actions`, run by ``POST /api/settings/actions/{id}``."""
+    """A button from :attr:`SettingsManifestResponse.actions`, run by ``POST /api/settings/actions/{id}``."""
 
     id: str
     """eg. ``"smtp.test"`` or ``"templates.sync"``."""
     category: str
-    "The `SettingSpec.category` it sits under."
+    "The :attr:`SettingSpec.category` it sits under."
     subcategory: str
-    """The `SettingSpec.subcategory` the button sits at the end of, eg. ``"steam"`` or ``"api-browser"``.
+    """The :attr:`SettingSpec.subcategory` the button sits at the end of, eg. ``"steam"`` or ``"api-browser"``.
     - Empty when the button follows the whole `category`."""
 
 
@@ -2629,7 +2867,7 @@ class SettingActionResponse(TypedDict):
 
 
 class SettingCandidate(TypedDict):
-    """One value a shard setting can take, from `ShardSettingCandidatesResponse.candidates`."""
+    """One value a shard setting can take, from :attr:`ShardSettingCandidatesResponse.candidates`."""
 
     value: str
     """What to set, eg. ``"[Latest]"``."""
@@ -2653,13 +2891,13 @@ class SettingsManifestResponse(TypedDict):
 
 
 class SettingSpec(TypedDict):
-    """One setting from `SettingsManifestResponse.specs`.
+    """One setting from :attr:`SettingsManifestResponse.specs`.
 
     Shard settings and templates use the same shape.
     """
 
     fieldName: str
-    """The setting's key in `SettingsManifestResponse.values`, eg. ``"smtp.host"``.
+    """The setting's key in :attr:`SettingsManifestResponse.values`, eg. ``"smtp.host"``.
 
     A shard field starting with ``$`` is a field AMP keeps for every template, eg. ``"$MaxUsers"``.
     """
@@ -2703,7 +2941,7 @@ class SettingSpec(TypedDict):
     enumValues: dict[str, str]
     """A value to its label: a translation key for a ``"select"``, the unit itself for a ``"quantity"``. Often empty."""
     valueSourceId: str
-    """Where the candidate values come from, eg. ``"mojang.versions"``. See `ShardModule.get_shard_setting_candidates`."""
+    """Where the candidate values come from, eg. ``"mojang.versions"``. See :meth:`ShardModule.get_shard_setting_candidates`."""
     minValue: Optional[float]
     "`None` for no lower limit."
     maxValue: Optional[float]
@@ -2746,7 +2984,7 @@ class SetupNetworkResponse(TypedDict):
 
     probe: NetworkProbe
     busExpandable: bool
-    "If AMP runs the message bus, so `SetupModule.expand_setup_network` can open the message bus to other machines."
+    "If AMP runs the message bus, so :meth:`SetupModule.expand_setup_network` can open the message bus to other machines."
     busPublic: bool
     "If other machines can reach the message bus already."
 
@@ -2770,7 +3008,7 @@ class SetupProvisionStatusResponse(TypedDict):
 
 
 class ShardAddress(TypedDict):
-    """One address a shard's port is reached at, from `ShardEndpointResponse.addresses`."""
+    """One address a shard's port is reached at, from :attr:`ShardEndpointResponse.addresses`."""
 
     reach: str
     """``"Public"`` or ``"Local"``."""
@@ -2780,7 +3018,7 @@ class ShardAddress(TypedDict):
     display: str
     """The address as the web panel shows it, eg. ``"192.0.2.1:25565"``."""
     source: str
-    """``"Advertised"`` (the shard's `ShardInfraSettings.advertised_address`), ``"Published"`` (a publication through
+    """``"Advertised"`` (the shard's :attr:`ShardInfraSettings.advertised_address`), ``"Published"`` (a publication through
     another spire), ``"Gateway"`` (the shard's gateway), ``"SpirePublicHost"``, ``"SpireAddress"``, ``"ExternalProbe"``
     or ``"LocalAddress"``."""
     uri: Optional[str]
@@ -2819,7 +3057,7 @@ class ShardAgentResponse(TypedDict):
 
 
 class ShardAppConfig(TypedDict):
-    """A new shard's game settings, from `ShardCreatedResponse.appConfig`."""
+    """A new shard's game settings, from :attr:`ShardCreatedResponse.appConfig`."""
 
     shardId: str
     tenantId: str
@@ -2859,7 +3097,7 @@ class ShardCloneRequest(TypedDict):
 
     newName: str
     content: int
-    "A `CloneContent` value."
+    "A :class:`CloneContent` value."
     targetSpireId: Optional[str]
 
 
@@ -2893,7 +3131,7 @@ class ShardCreatedResponse(TypedDict):
 
     shard: ShardResponse
     infraSettings: ShardInfraSettingsResponse
-    "How the shard runs, read as a `ShardInfraSettings` through `Shard.infra_settings`."
+    "How the shard runs, read as a :class:`ShardInfraSettings` through :attr:`Shard.infra_settings`."
     appConfig: ShardAppConfig
     ports: ShardPortAssignments
     portOutcomes: list[ShardPortOutcome]
@@ -2926,7 +3164,7 @@ class ShardCredentialResponse(TypedDict):
 
 
 class ShardCustomPort(TypedDict):
-    """A port a user added to a shard, from `ShardPortAssignments.customPorts`.
+    """A port a user added to a shard, from :attr:`ShardPortAssignments.customPorts`.
 
     The port's number is in `assignments`.
     """
@@ -2981,7 +3219,7 @@ class ShardExtractRequest(TypedDict):
 class ShardExtractResponse(TypedDict):
     """``POST /api/shards/{id}/files/extract``, how many files came out of an archive.
 
-    A copy out of an archive answers with a `ShardExtractResponse` too.
+    A copy out of an archive answers with a :class:`ShardExtractResponse` too.
     """
 
     extracted: int
@@ -3019,7 +3257,7 @@ class ShardFileIgnoresResponse(TypedDict):
     amp: list[str]
     """The ones AMP ignores itself, eg. ``"server.jar"``."""
     user: list[str]
-    "The ones a user set, see `ShardModule.set_shard_file_ignored`."
+    "The ones a user set, see :meth:`ShardModule.set_shard_file_ignored`."
 
 
 class ShardFileResponse(TypedDict):
@@ -3055,7 +3293,7 @@ class ShardImportResponse(TypedDict):
     nameOrigin: int
     portsMoved: list[ShardPortOutcome]
     """The ports that couldn't be kept, with the old and new numbers and why.
-    - eg. a `ShardPortOutcome.reason` of 2 for a port another server holds."""
+    - eg. a :attr:`ShardPortOutcome.reason` of 2 for a port another server holds."""
     settingsExcluded: list[str]
     """Settings AMP kept for itself, leaving the files' values unused, eg. ``"server-port"``."""
     settingsMissing: list[str]
@@ -3070,7 +3308,7 @@ class ShardImportResponse(TypedDict):
 
 
 class ShardImportSkippedFile(TypedDict):
-    """A file an import left behind, from `ShardImportResponse.filesSkipped`."""
+    """A file an import left behind, from :attr:`ShardImportResponse.filesSkipped`."""
 
     path: str
     """Relative to the server's folder, with forward slashes.
@@ -3082,10 +3320,27 @@ class ShardImportSkippedFile(TypedDict):
     - ``"boundary"`` for a folder on another file system, eg. a mount."""
 
 
-class ShardInfraSettingsResponse(TypedDict):
-    """A shard's settings for how it runs, as AMP sends them in `ShardCreatedResponse.infraSettings`.
+class ShardInfraData(TypedDict):
+    """The raw form of a :class:`ShardInfra`, from ``GET /api/shards/{id}/infra``."""
 
-    `Shard.infra_settings` reads them as a `ShardInfraSettings`, which describes each setting.
+    settings: ShardInfraSettingsResponse
+    spireName: str
+    spireIsLinux: bool
+    containerPolicy: int
+    logicalCores: int
+    templateOs: int
+    supportsSleep: bool
+    tracksUsers: bool
+    reportsAddresses: bool
+    diskEnforcePercent: int
+    maxMinimumSessionSeconds: int
+
+
+class ShardInfraSettingsResponse(TypedDict):
+    """A shard's settings for how it runs, as AMP sends them in :attr:`ShardCreatedResponse.infraSettings`.
+
+    - :attr:`Shard.infra_settings` reads them as a :class:`ShardInfraSettings`, which describes each setting.
+    - The raw form of a :class:`ShardInfraSettings`, from :attr:`ShardInfraData.settings`.
     """
 
     shardId: str
@@ -3120,6 +3375,13 @@ class ShardInfraSettingsResponse(TypedDict):
     updatedByUserId: str
 
 
+# After `ShardInfraSettingsResponse`, as a base class has to exist first
+class ShardInfraSaveResultData(ShardInfraSettingsResponse):
+    """The raw form of a :class:`ShardInfraSaveResult`, from ``PATCH /api/shards/{id}/infra``."""
+
+    clampRefused: Optional[CodedErrorResponse]
+
+
 class ShardManagedFileResponse(TypedDict):
     """One file AMP writes itself from a shard's settings, from ``GET /api/shards/{id}/files/managed``."""
 
@@ -3133,6 +3395,54 @@ class ShardManagedFileResponse(TypedDict):
     source: str
     """eg. ``"config"``."""
     fieldName: Optional[str]
+
+
+class ShardMetricsData(TypedDict):
+    """The raw form of a :class:`ShardMetrics`, from the shard hub's `Metrics` event and ``GET /api/shards/{id}/metrics``."""
+
+    shardId: str
+    tenantId: str
+    timestamp: str
+    agentVersion: str
+    cpuPercent: float
+    memoryMb: int
+    memoryLimitMb: int
+    ioReadKbps: float
+    ioWriteKbps: float
+    activeUsers: int
+    maxUsers: int
+    custom: dict[str, float]
+    listeningPorts: list[int]
+
+
+class ShardMigrationData(TypedDict):
+    """The raw form of a :class:`ShardMigration`, from the shard hub's `Migration` event and ``GET /api/shards/{id}/migration``."""
+
+    shardId: str
+    tenantId: str
+    ownerSpireId: str
+    runId: str
+    sourceDatastoreId: str
+    targetDatastoreId: str
+    sourceShardId: str
+    sourceSpireId: str
+    targetSpireId: str
+    sourcePath: str
+    targetPath: str
+    status: int
+    "A :class:`MigrationStatus` number."
+    filesTotal: int
+    filesDone: int
+    bytesTotal: int
+    bytesDone: int
+    error: Optional[str]
+    startedAt: str
+    finishedAt: Optional[str]
+    startedByUserId: str
+    startAfterMove: bool
+    itemsLeftOut: int
+    isActive: bool
+    blocksLaunch: bool
 
 
 class ShardMigrationRequest(TypedDict):
@@ -3158,8 +3468,21 @@ class ShardMigrationTargetResponse(TypedDict):
     """eg. ``"/opt/cubecoders/amp3/data/Datastores/my_store"``."""
 
 
+class ShardPlayerData(TypedDict):
+    """The raw form of a :class:`ShardPlayer`, from the shard hub's player events and ``GET /api/shards/{id}/users``."""
+
+    name: str
+    id: str
+    sessionId: str
+    endpoint: Optional[str]
+    joinedAt: str
+    idKind: str
+    shardId: str
+    "The shard's ID, added by the library, as AMP's player has no shard ID."
+
+
 class ShardPortAssignments(TypedDict):
-    """The ports a new shard was given, from `ShardCreatedResponse.ports`."""
+    """The ports a new shard was given, from :attr:`ShardCreatedResponse.ports`."""
 
     shardId: str
     tenantId: str
@@ -3176,7 +3499,7 @@ class ShardPortAssignments(TypedDict):
 class ShardPortOutcome(TypedDict):
     """How one of a shard's ports was given out.
 
-    From `ShardCreatedResponse.portOutcomes` and `ShardImportResponse.portsMoved`.
+    From :attr:`ShardCreatedResponse.portOutcomes` and :attr:`ShardImportResponse.portsMoved`.
     """
 
     ref: str
@@ -3185,7 +3508,7 @@ class ShardPortOutcome(TypedDict):
     reason: int
     """Why the port is what it is, AMP's own numbers: 0 nothing found to keep, 1 kept as it was, 2 taken by another
     server, 3 outside the range AMP hands out, 4 unavailable.
-    - A shard made by `Panel.create_shard` always reads 0, as only an import finds ports to keep.
+    - A shard made by :meth:`Panel.create_shard` always reads 0, as only an import finds ports to keep.
     - 2 is sent for a port another server holds on an import.
     - 1, 3 and 4 are described in AMP's docs and not seen live."""
     moved: bool
@@ -3256,7 +3579,7 @@ class ShardScheduleRequest(TypedDict):
 class ShardScheduleResponse(TypedDict):
     """One of a shard's schedules, from ``GET /api/shards/{id}/schedules``.
 
-    Making or changing a schedule answers with a `ShardScheduleResponse` too.
+    Making or changing a schedule answers with a :class:`ShardScheduleResponse` too.
     ``GET /api/shards/{id}/schedules/{schedule_id}`` answers one alone.
     """
 
@@ -3302,11 +3625,11 @@ class ShardSFTPResponse(TypedDict):
     hostKeyFingerprint: Optional[str]
     "The spire's SSH host key, to check on the first connect, `None` for a shard on another spire than the panel's."
     hasKeys: bool
-    "If the logged in user has an SSH key added, see `AccountModule.add_ssh_key`."
+    "If the logged in user has an SSH key added, see :meth:`AccountModule.add_ssh_key`."
 
 
 class ShardSleepStatus(TypedDict):
-    """If a shard can sleep, from `ShardStatus.sleep`."""
+    """The raw form of a :class:`ShardSleepInfo`, from :attr:`ShardStatusData.sleep`."""
 
     available: bool
     reason: Optional[str]
@@ -3317,8 +3640,27 @@ class ShardSleepStatus(TypedDict):
     reportedAt: str
 
 
+class ShardSnapshotsData(TypedDict):
+    """The raw form of a :class:`ShardSnapshots`, from the shard hub's `Snapshot` event and ``GET /api/shards/{id}/snapshots``."""
+
+    shardId: str
+    tenantId: str
+    nodes: list[SnapshotData]
+    headId: Optional[str]
+    settings: SnapshotSettingsResponse
+    restoringId: Optional[str]
+    restoreStage: int
+    "A :class:`SnapshotStage` number."
+    restoreProcessed: int
+    restoreTotal: int
+    restoreOwnerSpireId: str
+    restoreRunId: str
+
+
 class ShardStateMetrics(TypedDict):
-    """A running shard's load, from `ShardStatus.metrics`. The key names differ from `ShardMetrics`."""
+    """The raw form of a :class:`ShardStatusMetrics`, from :attr:`ShardStatusData.metrics`. The key names differ from
+    :class:`ShardMetricsData`.
+    """
 
     cpuUsagePercent: float
     memoryUsageMB: int
@@ -3331,8 +3673,40 @@ class ShardStateMetrics(TypedDict):
     taskQueueLength: int
 
 
+class ShardStatusData(TypedDict):
+    """The raw form of a :class:`ShardStatus`, from the shard hub's `ShardStateChanged` event and ``GET /api/shards/{id}/state``."""
+
+    shardId: str
+    tenantId: str
+    status: int
+    "A :class:`ShardState` number."
+    revision: int
+    metrics: Optional[ShardStateMetrics]
+    lastHeartbeat: str
+    activeTaskId: Optional[str]
+    processId: Optional[int]
+    runningVersion: Optional[str]
+    agentVersion: Optional[str]
+    lastErrorMessage: Optional[str]
+    lastErrorCode: Optional[str]
+    lastErrorParams: Optional[dict[str, str]]
+    signInUrl: Optional[str]
+    statusMessage: Optional[str]
+    statusCode: Optional[str]
+    statusParams: Optional[dict[str, str]]
+    startedAt: Optional[str]
+    sleep: Optional[ShardSleepStatus]
+    isRunning: bool
+    isStopped: bool
+    awaitsLicence: bool
+    awaitsSettings: bool
+    awaitsPerson: bool
+    acceptsTraffic: bool
+    isBusy: bool
+
+
 class ShardUpdateResponse(TypedDict):
-    """``POST /api/shards/{id}/update`` (202); follow it with `TaskModule.get_running_tasks`."""
+    """``POST /api/shards/{id}/update`` (202); follow it with :meth:`TaskModule.get_running_tasks`."""
 
     taskId: str
 
@@ -3355,7 +3729,9 @@ class ShardUploadSessionResponse(TypedDict):
 
 
 class ShardUsage(TypedDict):
-    """One shard's disk use, from `DatastoreUsage.shards`, or `ShardModule.get_shard_disk`. A deleted shard stays until it is purged."""
+    """One shard's disk use, from :attr:`DatastoreUsage.shards`, or :meth:`ShardModule.get_shard_disk`. A deleted shard stays
+    until it is purged.
+    """
 
     kind: str
     """``"Shard"``, ``"Backups"`` or ``"Orphan"``, a folder no shard owns, eg. the copy a move leaves on the old spire.
@@ -3368,11 +3744,46 @@ class ShardUsage(TypedDict):
     deletedAt: Optional[str]
     displayName: str
     limitMb: int
-    """The shard's disk limit, its `ShardInfraSettings.disk_limit_mb`.
+    """The shard's disk limit, its :attr:`ShardInfraSettings.disk_limit_mb`.
     - 0 for no limit.
     - 0 too until the next measure after a limit is set."""
     limitLevel: str
     """``"None"``, ``"Warning"``, ``"Critical"`` or ``"Exceeded"``, against `limitMb` once the disk use is measured."""
+
+
+class SnapshotData(TypedDict):
+    """The raw form of a :class:`Snapshot`, from :attr:`ShardSnapshotsData.nodes` and the reply to taking or restoring a snapshot."""
+
+    id: str
+    parentId: Optional[str]
+    kind: int
+    "A :class:`SnapshotKind` number."
+    content: int
+    "A :class:`SnapshotContent` number."
+    trigger: int
+    status: int
+    "A :class:`SnapshotState` number."
+    name: str
+    description: str
+    sticky: bool
+    failure: Optional[CodedErrorResponse]
+    skippedFiles: list[str]
+    skippedCount: int
+    archiveMissing: bool
+    archiveUnavailable: bool
+    createdAt: str
+    createdByUserId: str
+    sizeMb: int
+    uncompressedMb: int
+    fileCount: int
+    ownerSpireId: str
+    runId: str
+    stage: int
+    "A :class:`SnapshotStage` number."
+    processedFiles: int
+    totalFiles: int
+    datastoreId: str
+    zipFileName: str
 
 
 class SnapshotMetaRequest(TypedDict):
@@ -3390,9 +3801,9 @@ class SnapshotRequest(TypedDict):
     """The body of ``POST /api/shards/{id}/snapshots``."""
 
     kind: int
-    "A `SnapshotKind` value."
+    "A :class:`SnapshotKind` value."
     content: int
-    "A `SnapshotContent` value."
+    "A :class:`SnapshotContent` value."
     name: Optional[str]
     """`None` lets AMP name it, eg. ``"Manual Backup - admin"``."""
     description: Optional[str]
@@ -3409,7 +3820,10 @@ class SnapshotSettingsRequest(TypedDict):
 
 
 class SnapshotSettingsResponse(TypedDict):
-    """``GET /api/shards/{id}/snapshots/settings``, a shard's snapshot limits."""
+    """``GET /api/shards/{id}/snapshots/settings``, a shard's snapshot limits.
+
+    The raw form of a :class:`SnapshotLimits`, from :attr:`ShardSnapshotsData.settings`.
+    """
 
     maxBackupSizeMb: int
     "0 for no limit."
@@ -3419,7 +3833,7 @@ class SnapshotSettingsResponse(TypedDict):
 
 
 class SpireCPU(TypedDict):
-    """The spire's processor, from `SpirePlatform.cpu`."""
+    """The raw form of a :class:`SpireProcessor`, from :attr:`SpirePlatform.cpu`."""
 
     sockets: int
     cores: int
@@ -3431,10 +3845,10 @@ class SpireCPU(TypedDict):
 
 
 class SpireEnrollmentAdmission(TypedDict):
-    """The machine that used the enrolment's join file, from `SpireEnrollmentResponse.admission`."""
+    """The machine that used the enrolment's join file, from :attr:`SpireEnrollmentResponse.admission`."""
 
     fingerprint: str
-    """eg. ``"4W26-457D-1PBK"``; the joining machine shows the same one in `HealthStatusResponse.messageParams`."""
+    """eg. ``"4W26-457D-1PBK"``; the joining machine shows the same one in :attr:`HealthStatusResponse.messageParams`."""
     machineName: str
     sourceAddress: Optional[str]
     """The address and port it came from, eg. ``"192.0.2.1:33002"``, `None` when AMP couldn't ask the message bus."""
@@ -3528,7 +3942,7 @@ class SpireEnrollmentResponse(TypedDict):
     # TODO: Check these two against a live capture; typed from AMP's OpenAPI `EnrollmentDto` alone (#3-56.2at).
     # Every capture has them `None`; they need an entry node AMP has reached.
     tunnelPhase: Optional[str]
-    "How far the entry node's tunnel has got, a `TunnelStatus.phase`, `None` before AMP collects its details."
+    "How far the entry node's tunnel has got, a :attr:`TunnelStatus.phase`, `None` before AMP collects its details."
     tunnelFault: Optional[str]
     """What is wrong at the panel's end, eg. its system agent not running.
     - `None` when nothing is wrong, or the fault is elsewhere."""
@@ -3543,7 +3957,7 @@ class SpireEnrollmentRevokeRequest(TypedDict):
 
 
 class SpireImportBlockedItem(TypedDict):
-    """A server the import can't take, from `SpireImportPreflightResponse.blocked`."""
+    """A server the import can't take, from :attr:`SpireImportPreflightResponse.blocked`."""
 
     candidatePath: str
     reason: int
@@ -3557,7 +3971,7 @@ class SpireImportBlockedItem(TypedDict):
 
 
 class SpireImportDiscoveredPort(TypedDict):
-    """A port number a scan read from a found server's own config file, from `SpireImportRecovery.portsDiscovered`."""
+    """A port number a scan read from a found server's own config file, from :attr:`SpireImportRecovery.portsDiscovered`."""
 
     ref: str
     """The template port it belongs to, eg. ``"ServerPort"``."""
@@ -3569,7 +3983,9 @@ class SpireImportDiscoveredPort(TypedDict):
 
 
 class SpireImportEvidence(TypedDict):
-    """A clue a scan read a server or a template match from, in `SpireImportScanServer.evidence` and `SpireImportMatch.evidence`."""
+    """A clue a scan read a server or a template match from, in :attr:`SpireImportScanServer.evidence` and
+    :attr:`SpireImportMatch.evidence`.
+    """
 
     detail: str
     relativePath: str
@@ -3583,7 +3999,7 @@ class SpireImportItem(TypedDict):
     """
 
     path: str
-    "The server's folder, from `SpireModule.scan_spire_imports`."
+    "The server's folder, from :meth:`SpireModule.scan_spire_imports`."
     templateSlug: str
     "The template to import it as."
     content: int
@@ -3592,7 +4008,7 @@ class SpireImportItem(TypedDict):
 
 
 class SpireImportMatch(TypedDict):
-    """A template a found server could be imported as, from `SpireImportScanServer.matches`."""
+    """A template a found server could be imported as, from :attr:`SpireImportScanServer.matches`."""
 
     templateSlug: str
     displayName: str
@@ -3603,7 +4019,7 @@ class SpireImportMatch(TypedDict):
 
 
 class SpireImportPreflightResponse(TypedDict):
-    """``POST /api/spires/{id}/import/preflight``, if the servers can be imported, before `SpireModule.import_spire_servers`."""
+    """``POST /api/spires/{id}/import/preflight``, if the servers can be imported, before :meth:`SpireModule.import_spire_servers`."""
 
     ready: list[SpireImportReadyItem]
     blocked: list[SpireImportBlockedItem]
@@ -3621,7 +4037,7 @@ class SpireImportPreflightResponse(TypedDict):
 
 
 class SpireImportReadyItem(TypedDict):
-    """A server the import can take, from `SpireImportPreflightResponse.ready`."""
+    """A server the import can take, from :attr:`SpireImportPreflightResponse.ready`."""
 
     candidatePath: str
     size: SpireImportSize
@@ -3642,10 +4058,10 @@ class SpireImportReadyItem(TypedDict):
 
 
 class SpireImportRecovery(TypedDict):
-    """What an import of a found server could bring back, from `SpireImportScanServer.recovery`."""
+    """What an import of a found server could bring back, from :attr:`SpireImportScanServer.recovery`."""
 
     available: int
-    "The parts that can be brought back, the same bit flags as `SpireImportItem.content`."
+    "The parts that can be brought back, the same bit flags as :attr:`SpireImportItem.content`."
     settingsRecovered: int
     "How many settings were read from the server's own config files."
     portsDiscovered: list[SpireImportDiscoveredPort]
@@ -3656,7 +4072,7 @@ class SpireImportRecovery(TypedDict):
     "If the port players connect to was kept."
     settings: int
     defaultSelection: int
-    "What the import takes unless told otherwise, the same bit flags as `SpireImportItem.content`: all of `available`."
+    "What the import takes unless told otherwise, the same bit flags as :attr:`SpireImportItem.content`: all of `available`."
     hasCaveats: bool
 
 
@@ -3692,7 +4108,7 @@ class SpireImportScanResponse(TypedDict):
 
 
 class SpireImportScanServer(TypedDict):
-    """A game server a scan found, from `SpireImportScanResponse.servers`."""
+    """A game server a scan found, from :attr:`SpireImportScanResponse.servers`."""
 
     path: str
     rootPath: str
@@ -3720,7 +4136,7 @@ class SpireImportScanServer(TypedDict):
 
 
 class SpireImportSize(TypedDict):
-    """A found server's size, from `SpireImportReadyItem.size`."""
+    """A found server's size, from :attr:`SpireImportReadyItem.size`."""
 
     bytes: int
     files: int
@@ -3736,7 +4152,7 @@ class SpireImportSize(TypedDict):
 
 
 class SpireImportUnreadable(TypedDict):
-    """A folder a scan couldn't look in, from `SpireImportScanResponse.unreadable`."""
+    """A folder a scan couldn't look in, from :attr:`SpireImportScanResponse.unreadable`."""
 
     path: str
     code: str
@@ -3745,7 +4161,7 @@ class SpireImportUnreadable(TypedDict):
 
 
 class SpireIPAddress(TypedDict):
-    """One of the spire's addresses, from `SpirePlatform.reportedIps`."""
+    """The raw form of a :class:`SpireAddress`, one of the spire's addresses, from :attr:`SpirePlatform.reportedIps`."""
 
     address: str
     isV6: bool
@@ -3765,7 +4181,7 @@ class SpireIPOptionResponse(SpireIPAddress):
 
 
 class SpireJavaRuntime(TypedDict):
-    """A Java installed on the spire's machine, from `SpirePlatform.installedJava`, for a game that isn't in a container."""
+    """The raw form of a :class:`SpireJava`, a Java for a game that isn't in a container, from :attr:`SpirePlatform.installedJava`."""
 
     path: str
     """The Java program, the value a setting takes, eg. ``"/usr/lib/jvm/java-21-openjdk-amd64/bin/java"``, or
@@ -3791,7 +4207,7 @@ class SpireJavaRuntime(TypedDict):
 
 
 class SpirePlatform(TypedDict):
-    """The machine a spire runs on, from `SpireStatus.platform`."""
+    """The raw form of a :class:`SpireMachine`, the machine a spire runs on, from :attr:`SpireStatusData.platform`."""
 
     os: int
     "eg. 2 on Ubuntu."
@@ -3840,6 +4256,18 @@ class SpirePortResponse(TypedDict):
     conflict: bool
 
 
+class SpirePresenceData(TypedDict):
+    """The raw form of a :class:`SpirePresence`, from the spire hub's `SpirePresence` event and ``GET /api/spires/roster``."""
+
+    spire: SpireResponse
+    online: bool
+    lastSeen: Optional[str]
+    version: Optional[str]
+    behind: bool
+    installationVersion: str
+    lastSeenAgeSeconds: Optional[float]
+
+
 class SpireResponse(TypedDict):
     """One spire, AMP 3's name for an ADS or Target, from ``GET /api/spires``."""
 
@@ -3854,7 +4282,7 @@ class SpireResponse(TypedDict):
     """If it's the machine that answered the call. A spire that joined serves the whole panel API too, so the same
     spire reads `True` from itself and `False` from the others."""
     platform: int
-    "eg. 2 on Ubuntu, the same number as `SpirePlatform.os`."
+    "eg. 2 on Ubuntu, the same number as :attr:`SpireMachine.os`."
     architecture: int
     tags: list[str]
     ipPool: list[str]
@@ -3897,7 +4325,7 @@ class SpireResponse(TypedDict):
 
 
 class SpireStartupEntry(TypedDict):
-    """One shard in the list `SpireModule.set_spire_startup` sends."""
+    """One shard in the list :meth:`SpireModule.set_spire_startup` sends."""
 
     shardId: str
     startOnBoot: bool
@@ -3913,6 +4341,25 @@ class SpireStartupResponse(TypedDict):
     "A new shard has 100. Saving sets each shard sent to its place in the list sent."
 
 
+class SpireStatusData(TypedDict):
+    """The raw form of a :class:`SpireStatus`, from the spire hub's `SpireState` event and ``GET /api/spires/{id}/state``."""
+
+    spireId: str
+    online: bool
+    lastHeartbeat: str
+    shardCount: int
+    cpuUsagePercent: float
+    memoryUsedMb: int
+    memoryTotalMb: int
+    networkInKBps: float
+    networkOutKBps: float
+    diskActivePercent: Optional[float]
+    busLatencyMs: float
+    platform: Optional[SpirePlatform]
+    reportAgeSeconds: Optional[float]
+    reportStale: bool
+
+
 class SpireStorageResponse(TypedDict):
     """``PUT /api/spires/{id}/usage/interval``, a spire's storage settings. Reading the interval gives only `minutes`."""
 
@@ -3920,7 +4367,7 @@ class SpireStorageResponse(TypedDict):
     tenantId: str
     datastores: list[DatastoreResponse]
     backupDatastoreId: Optional[str]
-    "Where the spire stores new backups, see `SpireModule.get_spire_backup_place`."
+    "Where the spire stores new backups, see :meth:`SpireModule.get_spire_backup_place`."
     usageScanIntervalMinutes: int
     resolvedUsageScanInterval: str
     """The same interval as a time span, eg. ``"00:10:00"``."""
@@ -3938,13 +4385,13 @@ class SpireUsageResponse(TypedDict):
     """``GET /api/spires/{id}/usage``, a spire's disk use per datastore from its last scan."""
 
     hiddenExpiredShards: int
-    """How many deleted shards past their keeping time the `DatastoreUsage.shards` lists leave out, as the logged in
+    """How many deleted shards past their keeping time the :attr:`DatastoreUsage.shards` lists leave out, as the logged in
     user can't view them.
-    - `SpireModule.purge_spire_expired_shards` purges them too."""
+    - :meth:`SpireModule.purge_spire_expired_shards` purges them too."""
     hiddenDeleted: list[HiddenDeletedShards]
-    """For each datastore with any, the deleted shards the `DatastoreUsage.shards` lists leave out, as the logged in
+    """For each datastore with any, the deleted shards the :attr:`DatastoreUsage.shards` lists leave out, as the logged in
     user can't view them.
-    - `SpireModule.purge_spire_deleted_shards` purges them too."""
+    - :meth:`SpireModule.purge_spire_deleted_shards` purges them too."""
     spireId: str
     scannedAt: str
     datastores: list[DatastoreUsage]
@@ -3961,7 +4408,7 @@ class SSHKeyRequest(TypedDict):
 class SSHKeyResponse(TypedDict):
     """One of the logged in user's SFTP keys, from ``GET /api/profile/sshkeys``.
 
-    Adding a key answers with an `SSHKeyResponse` too.
+    Adding a key answers with an :class:`SSHKeyResponse` too.
     """
 
     id: str
@@ -4000,7 +4447,7 @@ class SystemBusResponse(TypedDict):
 class TaskResponse(TypedDict):
     """``GET /api/tasks/{tenant_id}/{task_id}``, AMP's own record of a task and its steps.
 
-    The shape differs from a `RunningTask`:
+    The shape differs from a :class:`RunningTask`:
 
     - It has no `state`, `name`, message or `progressPercent`.
     - It has each step.
@@ -4037,14 +4484,14 @@ class TaskResponse(TypedDict):
     completedAt: Optional[str]
     "`None` until it finishes."
     cancellationRequestedAt: Optional[str]
-    """When `TaskModule.cancel_task` was sent, `None` when it wasn't.
+    """When :meth:`TaskModule.cancel_task` was sent, `None` when it wasn't.
     - Set even when the task finished anyway."""
     isTerminal: bool
     "If the task has finished."
 
 
 class TaskStep(TypedDict):
-    """One step of a task, from `TaskResponse.steps`, eg. one of an update's download steps."""
+    """One step of a task, from :attr:`TaskResponse.steps`, eg. one of an update's download steps."""
 
     id: str
     index: int
@@ -4073,7 +4520,7 @@ class TaskStep(TypedDict):
 
 
 class TaskStepProgress(TypedDict):
-    """How far a step has got, from `TaskStep.progress`."""
+    """How far a step has got, from :attr:`TaskStep.progress`."""
 
     percent: int
     "How far the whole task has got."
@@ -4082,7 +4529,7 @@ class TaskStepProgress(TypedDict):
 
 
 class TemplateConfigFile(TypedDict):
-    """A config file AMP writes the settings into, from `TemplateResponse.configFileMappings`."""
+    """A config file AMP writes the settings into, from :attr:`TemplateResponse.configFileMappings`."""
 
     configFile: str
     configFileTemplate: str
@@ -4100,7 +4547,7 @@ class TemplateConfigFile(TypedDict):
 
 
 class TemplateConfigSection(TypedDict):
-    """One section of a config file, from `TemplateConfigFile.subsections`."""
+    """One section of a config file, from :attr:`TemplateConfigFile.subsections`."""
 
     heading: str
     settingMappings: dict[str, str]
@@ -4109,7 +4556,7 @@ class TemplateConfigSection(TypedDict):
 
 
 class TemplateConsole(TypedDict):
-    """How AMP reads a game's console, from `TemplateResponse.console`. Most are regular expressions."""
+    """How AMP reads a game's console, from :attr:`TemplateResponse.console`. Most are regular expressions."""
 
     filterMatchRegex: str
     filterMatchReplacement: str
@@ -4136,7 +4583,7 @@ class TemplateConsole(TypedDict):
 
 
 class TemplateEvent(TypedDict):
-    """A game event a schedule can wait for, from `TemplateResponse.events`."""
+    """A game event a schedule can wait for, from :attr:`TemplateResponse.events`."""
 
     id: str
     name: str
@@ -4149,7 +4596,7 @@ class TemplateEvent(TypedDict):
 
 
 class TemplateLifecycle(TypedDict):
-    """How AMP starts, stops and sleeps a game, from `TemplateResponse.lifecycle`."""
+    """How AMP starts, stops and sleeps a game, from :attr:`TemplateResponse.lifecycle`."""
 
     rootDir: str
     baseDirectory: str
@@ -4195,7 +4642,7 @@ class TemplateLifecycle(TypedDict):
 
 
 class TemplateManagement(TypedDict):
-    """How AMP talks to a game, from `TemplateResponse.management`."""
+    """How AMP talks to a game, from :attr:`TemplateResponse.management`."""
 
     hasWriteableConsole: bool
     hasReadableConsole: bool
@@ -4223,7 +4670,7 @@ class TemplateManagement(TypedDict):
 
 
 class TemplateMetadata(TypedDict):
-    """A template's name, image and requirements, from `TemplateResponse.metadata`."""
+    """A template's name, image and requirements, from :attr:`TemplateResponse.metadata`."""
 
     displayName: str
     "The game's name, or a translation key on the newer templates."
@@ -4267,7 +4714,7 @@ class TemplateMetadata(TypedDict):
 
 
 class TemplatePort(TypedDict):
-    """A port a game needs, from `TemplateResponse.portRequirements`."""
+    """A port a game needs, from :attr:`TemplateResponse.portRequirements`."""
 
     name: str
     description: str
@@ -4286,7 +4733,7 @@ class TemplatePort(TypedDict):
 
 
 class TemplatePortReferences(TypedDict):
-    """Which of a template's ports does what, from `TemplateResponse.portReferences`.
+    """Which of a template's ports does what, from :attr:`TemplateResponse.portReferences`.
 
     ``"0"`` means no port.
     """
@@ -4326,7 +4773,7 @@ class TemplateResponse(TypedDict):
     """The systems whose first update needs a Steam login, as flags where 1 is Windows and 2 is Linux.
     - eg. 0 for no system, and 7 for the Call of Duty templates.
     - AMP works it out from the template's SteamCMD update steps, where anonymous login is off.
-    - A shard on such a system needs a Steam credential, see `ShardModule.set_shard_credential`."""
+    - A shard on such a system needs a Steam credential, see :meth:`ShardModule.set_shard_credential`."""
     containerRuntimeAvailable: bool
 
 
@@ -4356,7 +4803,7 @@ class TemplateSyncResponse(TypedDict):
 
 
 class TemplateUpdateStage(TypedDict):
-    """One step of an update or pre-start, from `TemplateResponse.updateStages`.
+    """One step of an update or pre-start, from :attr:`TemplateResponse.updateStages`.
 
     The text fields a template leaves out are usually empty, but can be `None`, eg. on ``"duneawakening"``'s
     ``"Run schema migrations"`` step.
@@ -4393,10 +4840,10 @@ class TemplateUpdateStage(TypedDict):
 
 
 class TemplateVersionSource(TypedDict):
-    """Where a setting's candidate values come from, eg. Mojang's version list, from `TemplateResponse.versionSources`."""
+    """Where a setting's candidate values come from, eg. Mojang's version list, from :attr:`TemplateResponse.versionSources`."""
 
     id: str
-    """The `SettingSpec.valueSourceId` that uses it, eg. ``"mojang.versions"``."""
+    """The :attr:`SettingSpec.valueSourceId` that uses it, eg. ``"mojang.versions"``."""
     url: str
     documents: list[dict[str, str]]
     format: int
@@ -4436,7 +4883,7 @@ class TokenResponse(TypedDict):
 
 
 class TunnelEnd(TypedDict):
-    """One spire at an end of a tunnel, from `TunnelResponse.front` and `TunnelResponse.back`."""
+    """One spire at an end of a tunnel, from :attr:`TunnelResponse.front` and :attr:`TunnelResponse.back`."""
 
     spireId: str
     spireName: str
@@ -4450,7 +4897,7 @@ class TunnelEnd(TypedDict):
 
 
 class TunnelFrontHost(SpireEnrollmentHostResponse):
-    """One address a tunnel front is reached on, from `TunnelFrontResponse.hosts`, shaped like an enrolment host."""
+    """One address a tunnel front is reached on, from :attr:`TunnelFrontResponse.hosts`, shaped like an enrolment host."""
 
 
 class TunnelFrontResponse(TypedDict):
@@ -4498,7 +4945,7 @@ class TunnelResponse(TypedDict):
 
 
 class TunnelStatus(TypedDict):
-    """A tunnel's state, from `TunnelResponse.status`."""
+    """A tunnel's state, from :attr:`TunnelResponse.status`."""
 
     tunnelId: str
     up: bool
@@ -4517,7 +4964,7 @@ class TunnelStatus(TypedDict):
 # TODO: Check against a live capture; typed from AMP's OpenAPI `UpdateRolledBackDto` alone (#3-47.8, #3-56.2g).
 # Every capture has `rolledBack` `None`: no update has failed on the test VMs.
 class UpdateRolledBack(TypedDict):
-    """An update this machine tried and AMP's supervisor (``amp3-host``) took back, from `UpdateStatusResponse.rolledBack`."""
+    """An update this machine tried and AMP's supervisor (``amp3-host``) took back, from :attr:`UpdateStatusResponse.rolledBack`."""
 
     version: str
     "The version that was taken back."
@@ -4529,7 +4976,7 @@ class UpdateRolledBack(TypedDict):
 
 
 class UpdateSpireBehind(TypedDict):
-    """A spire on an older AMP than the rest, from `UpdateStatusResponse.spiresBehind`, see `SpireModule.apply_spire_update`."""
+    """A spire on an older AMP than the rest, from :attr:`UpdateStatusResponse.spiresBehind`, see :meth:`SpireModule.apply_spire_update`."""
 
     spireId: str
     name: str
@@ -4540,7 +4987,7 @@ class UpdateSpireBehind(TypedDict):
     rolledBackFrom: Optional[str]
     "A newer version it tried and took back, `None` when it reports none."
     rolledBackKind: Optional[str]
-    "Why, an `UpdateRolledBack.kind`; `None` when it's unknown."
+    "Why, an :attr:`UpdateRolledBack.kind`; `None` when it's unknown."
 
 
 class UpdateStatusResponse(TypedDict):
@@ -4588,14 +5035,14 @@ class UpdateStatusResponse(TypedDict):
 # TODO: Check against a live capture; typed from AMP 3.0.2's OpenAPI `SystemAgentHoldDto` alone (#3-65).
 # Every capture has `systemAgentHold` `None`, as no update was held back on the test VMs.
 class UpdateSystemAgentHold(TypedDict):
-    """A version AMP holds back until the system agent is updated, from `UpdateStatusResponse.systemAgentHold`."""
+    """A version AMP holds back until the system agent is updated, from :attr:`UpdateStatusResponse.systemAgentHold`."""
 
     version: str
     "The version held back."
     requiredContract: int
     "The system agent's launch contract the version needs."
     reportedContract: int
-    "The launch contract the machine's system agent reports, see `FirewallStatus.launchContract`."
+    "The launch contract the machine's system agent reports, see :attr:`FirewallStatus.launchContract`."
     installerUrl: Optional[str]
     "Where to download the version's installer for the machine's system, `None` when the release lists no installer."
 
@@ -4615,7 +5062,7 @@ class UserCreateRequest(TypedDict):
 class UserResponse(TypedDict):
     """One user from ``GET /api/users``.
 
-    Getting, creating or updating a user answers with a `UserResponse` too.
+    Getting, creating or updating a user answers with a :class:`UserResponse` too.
     """
 
     id: str

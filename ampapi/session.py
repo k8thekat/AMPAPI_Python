@@ -43,7 +43,8 @@ from .errors import (
 from .utils import is_dotted_key, is_json_object
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    import weakref
+    from collections.abc import Callable, Generator, Mapping, Sequence
     from types import TracebackType
 
     from ._types import (
@@ -247,6 +248,13 @@ class Session:
     _expiration: Optional[datetime]
     _renew_after: Optional[datetime]
     _claims: TokenClaims
+    # If `logout` ended the session, until the next login stores a token. The hub sockets end for good while it's set.
+    _logged_out: bool
+    # How many times `logout` has run. A hub socket that fetched a token across a logout sees the count change, and stops.
+    _logouts: int
+    # Called after a login that follows a logout, eg. each `Panel`'s, to open its listeners' hub sockets again.
+    # Held weakly, so the `Session` doesn't keep a panel alive.
+    _login_hooks: list[weakref.WeakMethod[Callable[[], None]]]
     # Held while logging in, so calls made at the same time share one login.
     _login_lock: asyncio.Lock
     # How many logins `_ensure_login` has finished, and the error the last one raised, for the calls that waited on it.
@@ -284,6 +292,9 @@ class Session:
         self._expiration = None
         self._renew_after = None
         self._claims = {}
+        self._logged_out = False
+        self._logouts = 0
+        self._login_hooks = []
         self._login_lock = asyncio.Lock()
         self._login_attempts = 0
         self._login_error = None
@@ -549,8 +560,10 @@ class Session:
             await asyncio.sleep(delay=delay)
 
     def _store_token(self, data: TokenResponse) -> TokenResponse:
-        """Keep a new token, and work out when to renew it."""
+        """Keep a new token, and work out when to renew it. A login after a logout runs the `_login_hooks` too."""
         now: datetime = datetime.now(tz=UTC)
+        after_logout: bool = self._logged_out
+        self._logged_out = False
         self._token = data["token"]
         self._expiration = datetime.fromisoformat(data["expiration"])
         self._renew_after = now + (self._expiration - now) * self._renew_point
@@ -574,7 +587,23 @@ class Session:
                 self.username,
             )
 
+        if after_logout is True:
+            self._run_login_hooks()
         return data
+
+    def _run_login_hooks(self) -> None:
+        """Call each hook whose owner still exists, and forget the hooks of owners that are gone."""
+        alive: list[weakref.WeakMethod[Callable[[], None]]] = []
+        for reference in self._login_hooks:
+            hook: Optional[Callable[[], None]] = reference()
+            if hook is None:
+                continue
+            alive.append(reference)
+            try:
+                hook()
+            except Exception:
+                LOGGER.exception("<%s.%s> | A login hook raised | Hook: %s", __class__.__name__, "_run_login_hooks", hook)
+        self._login_hooks = alive
 
     def _forget_token(self) -> None:
         self._token = None
@@ -614,9 +643,10 @@ class Session:
     async def _ensure_login(self, used_token: Optional[str] = None) -> None:
         """Log in, or renew, when needed. Calls made at the same time wait for a single shared login.
 
-        A call that waited through a login that failed raises that login's error and doesn't send the same login
-        again. A renew AMP refuses for anything but an ended session (eg. a 503) is logged, and we keep the token
-        until it runs out, trying the renew again after `_renew_retry`.
+        When the shared login fails, each call waiting on the login raises the login's error. The waiting calls don't
+        send the login again. A renew AMP refuses for anything but an ended session (eg. a 503) is logged. After that
+        refusal, the :class:`Session` keeps the token until the token runs out, and tries the renew again after
+        `_renew_retry`.
 
         Parameters
         ----------
@@ -1196,6 +1226,9 @@ class Session:
             If AMP answers with an error other than 401. The `Session` forgets the token either way.
 
         """
+        # Set before anything else, to keep the hub sockets AMP closes for this logout from connecting again
+        self._logged_out = True
+        self._logouts += 1
         if self._token is None:
             return
 

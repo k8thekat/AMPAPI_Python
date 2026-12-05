@@ -19,29 +19,6 @@ from ampapi import ConsoleHistory, Panel, Session, Shard, ShardState, ShardStatu
 COMMAND: str = "say Hello from AMPAPI_Python"
 
 
-# TODO: Put the `auto_state` sentence back at the end of the docstring's second paragraph when the hubs come back (#3-50.1).
-# A shard got with `auto_state=True` keeps `shard.state` current from AMP's live
-# events instead, at the cost of a hub socket.
-async def wait_for_status(shard: Shard, statuses: tuple[ShardState, ...]) -> ShardStatus:
-    """Check the shard's state every 2 seconds until it reads one of `statuses`.
-
-    AMP answers a start or a stop before the game has done it, so we follow it with the shard's state. We ask AMP each
-    time, which works on any shard object.
-
-    Raises
-    ------
-    TimeoutError
-        If the shard doesn't get there within 5 minutes.
-
-    """
-    async with asyncio.timeout(300):
-        while True:
-            state: ShardStatus = await shard.get_state()
-            if state.status in statuses:
-                return state
-            await asyncio.sleep(2)
-
-
 async def main() -> None:
     """Run the shard through a start, a console command and a stop."""
     session = Session(url=os.environ["AMP_URL"], username=os.environ["AMP_USER"], password=os.environ["AMP_PASSWORD"])
@@ -54,7 +31,15 @@ async def main() -> None:
         else:
             print(f"Starting {shard.display_name}...")
             await shard.start()
-            state = await wait_for_status(shard=shard, statuses=(ShardState.running_ready, ShardState.failed_startup))
+            # AMP answers a start before the game is up. We wait up to 5 minutes for a "state" event whose
+            # `ShardStatus.status` shows the game up, or failed to start.
+            # A `ShardStatus` AMP sent before the `wait_for` call counts too, whether the `wait_for` opens the shard socket
+            # or finds it open already.
+            state = await shard.wait_for(
+                "state",
+                check=lambda state: state.status in (ShardState.running_ready, ShardState.failed_startup),
+                timeout=300,
+            )
 
         if state.status == ShardState.failed_startup:
             print(f"{shard.display_name} failed to start: {state.last_error_message}")
@@ -72,7 +57,7 @@ async def main() -> None:
 
         print(f"Stopping {shard.display_name}...")
         await shard.stop()
-        await wait_for_status(shard=shard, statuses=(ShardState.stopped,))
+        await shard.wait_for("state", check=lambda state: state.status == ShardState.stopped, timeout=300)
         print(f"{shard.display_name} has stopped.")
 
 

@@ -43,9 +43,7 @@ CubeCoders AMP 3 API wrapper in Python.
 - Typed replies. Most calls return a `TypedDict`. Live data comes back as small objects, eg. `ShardStatus`, `ConsoleLine` and `RunningTask`. The package ships `py.typed`.
 - File downloads and uploads, including AMP's chunked upload for big files.
 - Every request and AMP's reply can be saved as redacted JSON files, see [Capturing replies](#capturing-replies).
-<!-- The hubs are set aside for now (#3-50.1).
-- Live events from AMP's hubs, through decorators on your own `Shard`, `Spire` and `Panel` subclasses, or plain functions.
--->
+- Live events from AMP's hubs, through listeners, `async for` streams and `wait_for` on a `Shard`, a `Spire` or the `Panel`, see [Live events](#live-events).
 
 ### Docs
 
@@ -114,78 +112,65 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-See [samples](./samples) for scripts you can run against your own panel. Each one reads the panel's URL and login from `AMP_URL`, `AMP_USER` and `AMP_PASSWORD`. `shard_control.py` and `files.py` also take the shard's ID from `AMP_SHARD`.
+See [samples](./samples) for scripts you can run against your own panel. Each one reads the panel's URL and login from `AMP_URL`, `AMP_USER` and `AMP_PASSWORD`. `shard_control.py`, `files.py` and `live_events.py` also take the shard's ID from `AMP_SHARD`.
 
-- `basic.py`: log in, list the spires and shards, and read a shard's state.
+- `basic.py`: log in, list the spires and shards, and read a shard's `ShardStatus`.
 - `shard_control.py`: start a shard, send a console command, read the console back and stop it.
 - `files.py`: list, upload, read, download and delete a shard's files.
-<!-- The hubs are set aside for now (#3-50.1), so these two samples are commented out.
-- `live_events.py`: class-level and instance-level listeners, until Ctrl+C.
-- `discord_cog.py`: a discord.py cog that posts shard state changes to a channel.
--->
+- `live_events.py`: listeners, a stream and a `wait_for`, until Ctrl+C.
+- `discord_cog.py`: a discord.py cog that posts each change of a shard's `ShardStatus.status` to a channel.
 
-<!-- The hubs are set aside for now (#3-50.1).
 ### Live events
 
 ---
 
-AMP 3 pushes live events through its hubs. The library keeps the sockets up, connects again after a drop, and hands each event to your listeners as an object.
-
-A listener is a method on your own `Shard`, `Spire` or `Panel` subclass, marked with `@ShardHub.listener(...)`, `@SpireHub.listener(...)` or `@PanelHub.listener(...)`. Each one gets its own queue, so it keeps its order and a slow one doesn't hold up the rest.
+AMP 3 pushes live events through its SignalR hubs, over one WebSocket, a hub socket, per hub. The panel opens the hub sockets your listeners, streams and `wait_for` calls need, and connects again after a drop. You get each event's data as an object, three ways:
 
 ```py
-import asyncio
-
-from ampapi import ConsoleLine, Panel, Session, Shard, ShardHub
-
-
-class MyShard(Shard):
-    @ShardHub.listener(name="console")
-    async def on_console(self, data: ConsoleLine) -> None:
-        print(f"[{self.display_name}] {data.text}")
+from ampapi import ConsoleLine, Panel, Session, Shard, ShardStatus
 
 
 async def main() -> None:
     session = Session(url="http://192.168.1.10:8443", username="amp_username", password="amp_password")
 
-    # `get_shard` and `get_shards` hand back `MyShard` objects now.
-    async with Panel(session=session, shard_class=MyShard) as panel:
-        # The panel only holds its shards weakly, so keep your own reference.
+    async with Panel(session=session) as panel:
         shard: Shard = await panel.get_shard(shard_id="your shard ID")
-        await panel.start_listening()
-        await asyncio.sleep(300)
+
+        # 1. A listener: called with the shard it's on, then the event's data, until you remove it.
+        @shard.listen("console")
+        async def on_console(shard: Shard, data: ConsoleLine) -> None:
+            print(f"[{shard.display_name}] {data.text}")
+
+        # 2. A `wait_for`: the first event that passes the check.
+        await shard.start()
+        state: ShardStatus = await shard.wait_for("state", check=lambda state: state.is_running, timeout=180)
+
+        # 3. A stream: an `async for` loop, with what AMP already holds first when you ask for `history`.
+        async with panel.stream("task", history=True) as tasks:
+            async for task in tasks:
+                print(task.name, task.progress_percent)
+                if task.is_terminal:
+                    break
 ```
 
-Or add a plain function to one object, eg. for a script or a discord.py cog. It gets the object first, then the event's data:
+The object you attach a listener, stream or `wait_for` to sets the events it hears:
 
-```py
-from ampapi import Panel, ShardStatus
+- On a `Shard`: that shard's events, and the tasks aimed at that shard.
+- On a `Spire`: the spire's own events, the tasks aimed at that spire, and the events of each shard on the spire.
+- On the `Panel`: all shards and spires the logged in user can view, and all tasks.
 
-# Inside an `async with Panel(session=session) as panel:` block.
+Worth knowing up front:
 
+- A `state` event carries a `ShardStatus`, and a `spire_state` event a `SpireStatus`.
+- `Shard.state` and `Spire.state` hold the latest `ShardStatus` or `SpireStatus` the panel received. `Shard.get_state()` and `Spire.get_state()` read a current `ShardStatus` or `SpireStatus` from AMP.
+- `ShardStatus.status` holds the shard's `ShardState`, eg. `ShardState.running_ready`.
+- Attach a listener or stream before the call that causes the events, eg. before `shard.start()`. An event AMP sends before the panel joins the shard is missed.
+- A `wait_for("state")` made after the call still works, as a `ShardStatus` AMP sent before the `wait_for` call counts.
+- A logout ends the streams and `wait_for` calls, and keeps the listeners. The listeners resume after the next login, eg. `await session.login()` or the next call that logs in. `panel.stop_listening()` removes the listeners too.
 
-@panel.listen("state")
-async def on_state(panel: Panel, data: ShardStatus) -> None:
-    print(data.shard_id, data.status)
+The `Hub` class docstring has the rest: joins, when the panel opens and closes the hub sockets, which events come without a join, and what a logout does. The docstrings of `add_listener`, `stream`, `wait_for` and `Panel.stop_listening` say how each one behaves.
 
-
-# The panel hears the shards and spires it subscribes. With no list, that's every one it can see, new ones included.
-await panel.add_subscribers()
-await panel.start_listening()
-```
-
-- Listeners hear nothing until `panel.start_listening()`, and `panel.stop_listening()` (or `clean_up()`) stops them.
-- `panel.add_subscribers(...)` takes shards, spires and their IDs, mixed. `spire.add_subscribers(...)` does the same for the shards a spire's listeners hear, and with no list it takes every shard on that spire. An empty list raises `ValueError`.
-- `remove_subscribers(...)` takes the same. Removing a few while the panel subscribes everything leaves it subscribing the rest, and `add_subscribers()` turns everything back on.
-- **`console`**: AMP's console lines don't say which shard they came from. A `console` listener on a `Shard` opens that shard's own socket, so it only hears that shard. On a `Panel` or a `Spire`, the lines arrive without saying whose they are.
-- **`auto_state`**: a `Shard` or `Spire` with `auto_state` on keeps its `state` attribute current from AMP's state events, with no listener and no `start_listening()`. It's off by default, so nothing opens a socket unless you ask. `Panel(session=session, auto_state=True)` turns it on for every shard and spire the panel hands out, and `auto_state=True` on `get_shard(...)`, `get_shards(...)`, `get_spire(...)`, `get_spires(...)` or a `Shard` / `Spire` you make yourself turns it on for those.
-
-The events, and where you can listen for them:
-
-- On a shard, a spire or the panel: `console`, `state`, `lifecycle`, `metrics`, `players`, `player_joined`, `player_left`, `migration`, `snapshot`, `schedule_run` and `task`. A shard gets its own tasks, a spire its own and its subscribed shards' tasks, and the panel every task.
-- On a spire or the panel: `spire_state`.
-- On the panel only: `spire_presence` and `network_status`.
--->
+The events: `console`, `state`, `lifecycle`, `metrics`, `players`, `player_joined`, `player_left`, `migration`, `snapshot`, `schedule_run` and `task` on any of the three, `spire_state` and `spire_presence` on a spire or the panel, and `network_status` on the panel.
 
 ### Capturing replies
 

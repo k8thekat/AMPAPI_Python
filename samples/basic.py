@@ -1,6 +1,6 @@
 # Copyright (C) 2021-2026 Katelynn Cadwallader. Part of AMPAPI_Python, under the GPL v3 (see LICENSE).
 # ruff: noqa: INP001 # the samples are scripts run directly, not a package
-"""Log in, list the spires and shards, read one shard's state, then log out.
+"""Log in, list the spires and shards, read one shard's `ShardStatus`, then log out.
 
 With the library installed, set the panel's URL and a login in the environment and run it:
 
@@ -17,7 +17,7 @@ from ampapi import Panel, Session, Shard, ShardState, ShardStatus, Spire
 
 
 async def main() -> None:
-    """List what the panel holds and read the first shard's state."""
+    """List what the panel holds and read the first shard's `ShardStatus`."""
     # The Session logs in on the first call that needs it, and renews the token on its own.
     session = Session(url=os.environ["AMP_URL"], username=os.environ["AMP_USER"], password=os.environ["AMP_PASSWORD"])
 
@@ -39,7 +39,7 @@ async def main() -> None:
 
         # A shard's methods call the panel's with its ID filled in, so this is `panel.get_shard_state(shard_id=...)`.
         state: ShardStatus = await shards[0].get_state()
-        # `status` is a `ShardState`, or a plain number for a state this library doesn't know yet.
+        # `ShardStatus.status` is a `ShardState`, or a plain number this library doesn't know yet.
         status: Union[ShardState, int] = state.status
         status_name: str = status.name if isinstance(status, ShardState) else str(status)
         print(f"{shards[0].display_name} is {status_name} | Running: {state.is_running} | Started At: {state.started_at}")

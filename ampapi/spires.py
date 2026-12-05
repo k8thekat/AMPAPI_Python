@@ -24,8 +24,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Optional, Self
 
 from .base import Base
-
-# from .hubs import PanelHub, SpireHub
+from .hubs import Hub
 from .objects import SpireStatus
 
 if TYPE_CHECKING:
@@ -65,8 +64,7 @@ __all__ = (
 LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
-# class Spire(SpireHub):
-class Spire:
+class Spire(Hub):
     """A spire, AMP 3's name for an ADS or Target, with the calls that act on it.
 
     :meth:`Panel.get_spires` and :meth:`Panel.get_spire` make these, of the panel's `spire_class`, and the panel keeps
@@ -74,12 +72,18 @@ class Spire:
     :meth:`SpireModule.get_spire_state`. The shards on it come from :meth:`get_shards`, and :meth:`create_shard` makes
     one there; both call :meth:`Panel.get_shards` and :meth:`Panel.create_shard`.
 
-    A spire that joined serves the whole panel API too, so a :class:`Panel` can talk to any of them. The data's
+    A spire that has enrolled serves the whole panel API too, so a :class:`Panel` can talk to any of them. The data's
     `isLocal` is relative to the machine that answered, so the same spire can read `True` from one machine and `False`
     from another.
 
     Two spire objects are equal, and hash the same, when they have the same ID, so they work in sets and as dict keys.
     They sort by `display_name`.
+
+    A spire object carries live events, see :class:`Hub`:
+
+    - its own ``"spire_state"`` and ``"spire_presence"`` events, and the tasks aimed at it.
+    - the events of each shard on it. A shard made on the spire or moved onto it is heard from then on, and a shard
+      moved off the spire is no longer heard.
 
     .. versionadded:: 6.0.0
 
@@ -101,32 +105,35 @@ class Spire:
         - The panel brings `data` up to date each time the panel hands this object out again.
     session : :class:`Session`
         The panel's session.
+    state : Union[:class:`SpireStatus`, None]
+        The latest :class:`SpireStatus` from a ``"spire_state"`` event, `None` until the first ``"spire_state"`` event
+        for the spire comes.
+        - The panel updates `state` every 3 seconds while a ``"spire_state"`` listener, stream or `wait_for` is on the
+          spire or the panel.
+        - With no ``"spire_state"`` listener, stream or `wait_for` on the spire or the panel, `state` keeps the last
+          :class:`SpireStatus` the panel received, which is no longer current.
+        - While the spire is offline, `state` isn't current either. AMP sends no ``"spire_state"`` event for the spire
+          until a :class:`SpirePresence` reports the spire online again.
+        - :meth:`get_state` reads a current :class:`SpireStatus` from AMP, and leaves `state` as it is.
 
     """
 
-    # A subclass can declare listeners and subscribe shards; see :class:`SpireHub`.
-    # auto_state : Union[:class:`bool`, None], optional
-    #     If `state` follows the spire's state events from the hub or not; read back with the property. By default None
-    #     for the panel's `auto_state` (False unless the panel was made with True), or False with no panel.
-
+    _level = "spire"
     data: SpireResponse
     display_name: str
     id: str
     session: Session
+    state: Optional[SpireStatus]
     # _module: SpireModule
     _module: Panel
 
-    # def __init__(self, module: SpireModule, data: SpireResponse, *, auto_state: Optional[bool] = None) -> None:
     def __init__(self, module: Panel, data: SpireResponse) -> None:  # noqa: D107
-        # super().__init__(session=module.session, panel=module if isinstance(module, PanelHub) else None, auto_state=auto_state)
-        self.session = module.session
+        super().__init__(session=module.session)
         self._module = module
         self.data = data
         self.id = data["id"]
         self.display_name = data["displayName"]
-
-        # if self._panel is not None:
-        #     self._panel._register_spire(spire=self)
+        self.state = None
 
     def __hash__(self) -> int:  # noqa: D105
         return hash(self.id)
@@ -152,6 +159,9 @@ class Spire:
         """
         self.data = data
         self.display_name = data["displayName"]
+
+    def _hub_panel(self) -> Panel:
+        return self._module
 
     async def apply_update(self) -> UpdateStatusResponse:
         """Update this spire's AMP, see :meth:`SpireModule.apply_spire_update`.
@@ -309,7 +319,7 @@ class Spire:
         return await self._module.get_spire_startup(spire_id=self.id)
 
     async def get_state(self) -> SpireStatus:
-        """Get this spire's live load, see :meth:`SpireModule.get_spire_state`.
+        """Get this spire's current :class:`SpireStatus`, see :meth:`SpireModule.get_spire_state`.
 
         |coro|
 
@@ -478,8 +488,8 @@ class Spire:
 
 class SpireModule(Base):
     """The calls for one spire, AMP 3's name for an ADS or Target, each taking its ID: settings, datastores, the backup
-    place, addresses and ports, start order, disk use and purges, imports from other panels, the AMP update, the state
-    and deleting the spire.
+    place, addresses and ports, start order, disk use and purges, imports from other panels, the AMP update, the
+    :class:`SpireStatus` and deleting the spire.
 
     The calls over all of the panel's spires, eg. :meth:`Panel.get_spires` and :meth:`Panel.get_spire_roster`, are on
     the :class:`Panel`. Joining a new spire to the panel is :class:`EnrollmentModule`.
@@ -726,8 +736,15 @@ class SpireModule(Base):
 
         Endpoint: ``GET /api/networking/spires/{spire_id}/port-claims``
 
-        The claims are what a public port on the spire can't use: the publications, each port of a shard routed
-        through a gateway, and AMP's own services, eg. the panel, SFTP and the tunnels' ports.
+        The call is for picking a free port on the spire, eg. for :meth:`NetworkModule.create_publication`. The reply's
+        `freePorts` holds the lowest free port for each protocol.
+
+        A claim is a port that something already holds on the spire, so a new public port on the spire can't use it.
+        The claims are:
+
+        - Each port of a publication.
+        - Each port of a shard routed through a gateway.
+        - The ports of AMP's own services, eg. the panel, SFTP and the tunnels.
 
         Parameters
         ----------
@@ -810,17 +827,20 @@ class SpireModule(Base):
         return await self._request(method="GET", path=f"/api/spires/{spire_id}/startup")
 
     async def get_spire_state(self, spire_id: str) -> SpireStatus:
-        """Get a spire's live load and the machine it runs on.
+        """Get a spire's live load and the machine it runs on, as a :class:`SpireStatus`.
 
         |coro|
 
         Endpoint: ``GET /api/spires/{spire_id}/state``
 
+        The call leaves :attr:`Spire.state` as it is.
+
         Parameters
         ----------
         spire_id : :class:`str`
             The spire's ID.
-            - An unknown ID gets an offline state, without an error.
+            - An unknown ID gets a :class:`SpireStatus` whose :attr:`SpireStatus.online` reads `False`, without an error,
+              so check the ID against :meth:`Panel.get_spires` first.
 
         Returns
         -------
@@ -930,8 +950,14 @@ class SpireModule(Base):
 
         Endpoint: ``POST /api/spires/{spire_id}/import/preflight``
 
-        A path AMP can't use lands in `blocked`, without an error. An empty `items` lands there too. It doesn't check
-        the `templateSlug`. AMP runs the same check again when the import is sent, so send both the same values.
+        Check the reply's `blocked` before :meth:`import_spire_servers`. A blocked path sent to
+        :meth:`import_spire_servers` raises no error, and fails later in the path's sub-task of the import's task, from
+        AMP's docs and not seen live.
+
+        - A path AMP can't use is listed in `blocked`.
+        - An empty `items` gives an entry in `blocked` too.
+        - The preflight doesn't check the `templateSlug`.
+        - AMP runs the same check again when the import is sent, so send both calls the same values.
 
         Parameters
         ----------
@@ -1132,9 +1158,9 @@ class SpireModule(Base):
         .. note::
             With `automatic`, AMP only looks in its own fixed list of other panels' folders (Pterodactyl, Pelican,
             PufferPanel, Crafty, Multicraft, GameAP, Docker volumes). LinuxGSM's folders aren't on that list, so they
-            must be listed in `AllowedImportRoots` in the spire's ``/etc/amp3/sysagent.conf`` like any other folder, or
-            they come back in `unreadable`. As of AMP 3.0.0 the agent can't see under ``/home`` at all, even when it's
-            allowed.
+            must be listed in `AllowedImportRoots` in the spire's ``/etc/amp3/sysagent.conf`` like any other folder.
+            A folder missing from that list comes back in the reply's `unreadable`. As of AMP 3.0.0 the agent can't see
+            under ``/home`` at all, even when it's allowed.
 
         Parameters
         ----------
@@ -1248,7 +1274,8 @@ class SpireModule(Base):
         Returns
         -------
         list[:class:`SpireStartupResponse`]
-            The entries AMP saved, only those sent. :meth:`get_spire_startup` has the whole order.
+            What AMP saved for each shard in `entries`. The list leaves out the other shards.
+            - :meth:`get_spire_startup` returns the whole start order.
 
         """
         return await self._request(method="PUT", path=f"/api/spires/{spire_id}/startup", data=entries)
@@ -1328,8 +1355,8 @@ class SpireModule(Base):
         Raises
         ------
         ValueError
-            If the spire has no datastore with that ID, before anything is changed. AMP itself would make a new
-            datastore with that ID.
+            If the spire has no datastore with that ID, before anything is changed. The library refuses the ID, as
+            AMP would make a new datastore with that ID instead of an error.
         AMPAPIRequestError
             **409** - If `enabled` is `False` and shards live in the datastore, deleted shards included
             `datastore.error.inUse`. The error's `params` holds the shard `count` as a string.\n

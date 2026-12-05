@@ -145,8 +145,10 @@ class TaskModule(Base):
 
         Endpoint: ``GET /api/running-tasks``
 
-        A failed task stays for about 30 minutes, unless :meth:`delete_running_task` dismisses it, or another task of the
-        same type on the same target ends. Nothing in the list says when a failed task will go.
+        - A task that succeeded drops out of the list after about 7 seconds.
+        - A failed task stays for about 30 minutes, unless :meth:`delete_running_task` dismisses it, or another task of
+          the same :attr:`RunningTask.type` on the same :attr:`RunningTask.target_id` ends.
+        - A finished task's :attr:`RunningTask.expires_in_seconds` says how many seconds the task has left in the list.
 
         Returns
         -------
@@ -165,8 +167,8 @@ class TaskModule(Base):
         Endpoint: ``GET /api/tasks/{tenant_id}/{task_id}``
 
         Unlike :meth:`get_running_tasks`, this call isn't limited to the logged in user's own tasks, and the record stays
-        after the task leaves that list. A shard move's task has no record here, so this call answers 404 for it. The
-        move's task only shows as an entry in :meth:`get_running_tasks`.
+        after the task leaves that list. A shard move's task has no record here, so this call raises a 404 for the
+        move's task ID. Follow a move with :meth:`get_running_tasks`, or with :meth:`ShardModule.get_shard_migration`.
 
         Parameters
         ----------

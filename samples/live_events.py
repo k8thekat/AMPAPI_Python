@@ -1,12 +1,11 @@
 # Copyright (C) 2021-2026 Katelynn Cadwallader. Part of AMPAPI_Python, under the GPL v3 (see LICENSE).
 # ruff: noqa: INP001 # the samples are scripts run directly, not a package
-"""Print AMP's live events until Ctrl+C: one shard's console, every shard's state changes and lifecycle, and every task.
+"""Print AMP's live events until Ctrl+C: one shard's console, every shard's `ShardStatus.status` and lifecycle, and every task.
 
-Set aside until the hubs come back (#3-50.1): the code below is commented out, so running this does nothing yet.
-
-It shows both ways to add a listener:
-    - class-level, a method marked with `@ShardHub.listener(...)` or `@PanelHub.listener(...)` on a subclass.
-    - instance-level, a plain function given to `panel.listen(...)` (or `panel.add_listener(...)`).
+It shows the three ways in:
+    - a listener, added with the `@shard.listen(...)` decorator or `panel.add_listener(...)`.
+    - a stream, an `async for` loop over `panel.stream(...)`.
+    - a `wait_for`, `shard.wait_for(...)`, for the first event that passes a check.
 
 Start, stop or update a shard from the web panel while it runs to see the events. With the library installed, set the
 panel's URL, a login and the ID of the shard whose console to print, then run it:
@@ -16,80 +15,66 @@ panel's URL, a login and the ID of the shard whose console to print, then run it
 
 from __future__ import annotations
 
-# TODO: Bring this sample back when the hubs come back (#3-50.1).
-# The panel, shard and spire objects don't listen while the hubs are set aside, so nothing here runs.
-# import asyncio
-# import contextlib
-# import logging
-# import os
-# from typing import Union
+import asyncio
+import contextlib
+import logging
+import os
+from typing import Union
 
-# from ampapi import ConsoleLine, LifecycleEvent, Panel, PanelHub, RunningTask, Session, Shard, ShardHub, ShardState, ShardStatus
+from ampapi import ConsoleLine, LifecycleEvent, Panel, RunningTask, Session, Shard, ShardState, ShardStatus
 
 
-# class MyShard(Shard):
-#     """Every shard the panel hands out is one of these, as it's the panel's `shard_class`."""
+async def main() -> None:
+    """Listen until Ctrl+C cancels us, then clean up on the way out."""
+    # The hub logs each socket it connects at INFO, which is handy to see in this sample.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s | %(message)s")
+    session = Session(url=os.environ["AMP_URL"], username=os.environ["AMP_USER"], password=os.environ["AMP_PASSWORD"])
+    # The last `ShardStatus.status` we printed for each shard, as AMP sends another "state" event when only the shard's heartbeat moved.
+    printed: dict[str, Union[ShardState, int]] = {}
 
-#     # AMP's console lines don't say which shard they came from, so a console listener on a shard opens that shard's
-#     # own hub socket, and hears only that shard.
-#     @ShardHub.listener(name="console")
-#     async def on_console(self, data: ConsoleLine) -> None:
-#         """Print each of this shard's console lines."""
-#         print(f"[{self.display_name}] {data.text}")
+    async with Panel(session=session) as panel:
+        shard: Shard = await panel.get_shard(shard_id=os.environ["AMP_SHARD"])
 
+        # A listener on a shard hears only that shard. It's called with the shard first, then the event.
+        @shard.listen("console")
+        async def on_console(shard: Shard, data: ConsoleLine) -> None:
+            print(f"[{shard.display_name}] {data.text}")
 
-# class MyPanel(Panel):
-#     """The panel's listeners hear the shards and spires it subscribes."""
+        # The decorator hands the function back as it was, so we can still name it.
+        print(f"Printing {shard.display_name}'s console with {on_console.__name__}.")
 
-#     def __init__(self, session: Session, *, shard_class: type[Shard] = Shard) -> None:
-#         super().__init__(session=session, shard_class=shard_class)
-#         # The last status we printed for each shard, as AMP sends the state again when only its heartbeat moved.
-#         self.printed: dict[str, Union[ShardState, int]] = {}
+        # A listener on the panel hears each shard the logged in user can view, and follows new shards.
+        async def on_state(_panel: Panel, data: ShardStatus) -> None:
+            if printed.get(data.shard_id) == data.status:
+                return
 
-#     @PanelHub.listener(name="state")
-#     async def on_state(self, data: ShardStatus) -> None:
-#         """Print a subscribed shard's status when it changes."""
-#         if self.printed.get(data.shard_id) == data.status:
-#             return
+            printed[data.shard_id] = data.status
+            status: str = data.status.name if isinstance(data.status, ShardState) else str(data.status)
+            print(f"State: {data.shard_id} is now {status}")
 
-#         self.printed[data.shard_id] = data.status
-#         status: str = data.status.name if isinstance(data.status, ShardState) else str(data.status)
-#         print(f"State: {data.shard_id} is now {status}")
+        async def on_lifecycle(_panel: Panel, data: LifecycleEvent) -> None:
+            if data.message:
+                print(f"Lifecycle: {data.shard_id} | {data.message}")
 
-#     @PanelHub.listener(name="task")
-#     async def on_task(self, data: RunningTask) -> None:
-#         """Print each task's progress, eg. a shard's update."""
-#         # A clone or a move names itself with `name_code` and leaves `name` empty.
-#         print(f"Task: {data.name or data.name_code} | {data.progress_percent}% | Finished: {data.is_terminal}")
+        panel.add_listener(on_state, "state")
+        panel.add_listener(on_lifecycle, "lifecycle")
 
+        # A `wait_for` gives the first event that passes its check, here the first `ShardStatus` whose `is_running` is True.
+        if shard.state is None or shard.state.is_running is False:
+            print(f"Waiting up to 10 minutes for {shard.display_name} to run...")
+            with contextlib.suppress(TimeoutError):
+                await shard.wait_for("state", check=lambda state: state.is_running, timeout=600)
 
-# async def main() -> None:
-#     """Listen until Ctrl+C cancels us, then clean up on the way out."""
-#     # The hub logs each socket it connects at INFO, which is handy to see here.
-#     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s | %(message)s")
-#     session = Session(url=os.environ["AMP_URL"], username=os.environ["AMP_USER"], password=os.environ["AMP_PASSWORD"])
-
-#     async with MyPanel(session=session, shard_class=MyShard) as panel:
-#         # The panel only holds its shard objects weakly, so we keep our own reference or the listener goes with it.
-#         shard: Shard = await panel.get_shard(shard_id=os.environ["AMP_SHARD"])
-#         print(f"Printing {shard.display_name}'s console.")
-
-#         # An instance-level listener is called with the object it was added to, then the event's data.
-#         @panel.listen("lifecycle")
-#         async def on_lifecycle(_panel: MyPanel, data: LifecycleEvent) -> None:
-#             if data.message:
-#                 print(f"Lifecycle: {data.shard_id} | {data.message}")
-
-#         # With no list, the panel subscribes every shard and spire it can see, and follows new ones too.
-#         await panel.add_subscribers()
-#         # This returns once the hub sockets are up, and they stay up in the background until we clean up.
-#         await panel.start_listening()
-#         print("Listening, press Ctrl+C to stop.")
-#         # Nothing sets this, so we wait here until Ctrl+C.
-#         await asyncio.Event().wait()
+        # A stream gives the events to a loop. With `history`, the tasks running now come first.
+        print("Listening, press Ctrl+C to stop.")
+        async with panel.stream("task", history=True) as tasks:
+            task: RunningTask
+            async for task in tasks:
+                # A clone or a move names itself with `name_code` and leaves `name` empty.
+                print(f"Task: {task.name or task.name_code} | {task.progress_percent}% | Finished: {task.is_terminal}")
 
 
-# if __name__ == "__main__":
-#     # Ctrl+C cancels `main`, which logs out as it leaves the `async with`, so the KeyboardInterrupt needs no traceback.
-#     with contextlib.suppress(KeyboardInterrupt):
-#         asyncio.run(main())
+if __name__ == "__main__":
+    # The KeyboardInterrupt needs no traceback. Ctrl+C cancels `main`, which logs out on leaving the `async with`.
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(main())

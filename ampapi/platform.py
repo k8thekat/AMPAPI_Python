@@ -214,8 +214,8 @@ class PlatformModule(Base):
 
         Endpoint: ``GET /api/support/message-bus-stats``
 
-        AMP measures the round trip on the call. With no connection to the bus, AMP answers an empty shell without an
-        error.
+        AMP measures the round trip on the call. With no connection to the message bus, AMP answers with empty fields,
+        without an error.
 
         Returns
         -------
@@ -328,9 +328,11 @@ class PlatformModule(Base):
 
         Endpoint: ``POST /api/settings/values``
 
-        A save whose changes stand but where something that follows from them couldn't be done answers with `notices`,
-        eg. ports 80 and 443 left open when the panel stops being exposed and AMP's own HTTPS can't be removed. A full
-        save answers with nothing. A refused save changes nothing.
+        - A save can stand while a follow-up step of the change fails, eg. AMP's own HTTPS can't be removed when the
+          panel stops being exposed, which leaves ports 80 and 443 open.
+        - AMP answers each failed follow-up step with a notice.
+        - A save whose follow-up steps all went through answers with no notices.
+        - A refused save changes nothing.
 
         A change to the security policy ends this spire's SFTP sessions for the accounts the new policy puts on hold.
 
@@ -347,7 +349,9 @@ class PlatformModule(Base):
         Returns
         -------
         list[:class:`CodedErrorResponse`]
-            AMP's notices, each still to put right. The list is empty for a save that went through whole.
+            AMP's notices, one for each follow-up step AMP couldn't do.
+            - A notice's `code` and `message` name the step left undone, for the caller to put right by hand.
+            - The list is empty when every follow-up step went through.
 
         Raises
         ------

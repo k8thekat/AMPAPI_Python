@@ -26,7 +26,21 @@ import re
 import types
 from collections.abc import Mapping
 from enum import Enum
-from typing import TYPE_CHECKING, Any, ClassVar, Optional, Self, Union, dataclass_transform, get_args, get_origin, get_type_hints
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Generic,
+    Optional,
+    Self,
+    TypeVar,
+    Union,
+    cast,
+    dataclass_transform,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 # The names below are read at run time by `typing.get_type_hints`, so they can't sit under `TYPE_CHECKING`.
 from ._enums import (
@@ -42,52 +56,88 @@ from ._enums import (
     TimeFormat,
     UserExperienceLevel,
 )
-from ._types import (  # noqa: TC001
+from ._types import (
     CodedErrorResponse,
+    ConsoleHistoryData,
+    ConsoleLineData,
+    LifecycleEventData,
+    NetworkStatusData,
+    PreferencesData,
     Principal,
+    RunningSubTaskData,
+    RunningTaskData,
+    ScheduleExecutionData,
     ScheduleStepOutcome,
+    ShardInfraData,
+    ShardInfraSaveResultData,
+    ShardInfraSettingsResponse,
+    ShardMetricsData,
+    ShardMigrationData,
+    ShardPlayerData,
     ShardSleepStatus,
+    ShardSnapshotsData,
     ShardStateMetrics,
+    ShardStatusData,
+    SnapshotData,
     SnapshotSettingsResponse,
+    SpireCPU,
+    SpireIPAddress,
+    SpireJavaRuntime,
     SpirePlatform,
-    SpireResponse,
-    WrappedID,
+    SpirePresenceData,
+    SpireStatusData,
 )
+
+if TYPE_CHECKING:
+    from .spires import Spire
 
 __all__ = (
     "AMPObject",
     "AMPSettings",
+    "CodedError",
     "ConsoleHistory",
     "ConsoleLine",
     "LifecycleEvent",
     "NetworkStatus",
     "Preferences",
+    "RunningSubTask",
     "RunningTask",
     "ScheduleExecution",
+    "ScheduleStepResult",
     "ShardInfra",
     "ShardInfraSaveResult",
     "ShardInfraSettings",
     "ShardMetrics",
     "ShardMigration",
     "ShardPlayer",
+    "ShardSleepInfo",
     "ShardSnapshots",
     "ShardStatus",
+    "ShardStatusMetrics",
     "Snapshot",
+    "SnapshotLimits",
+    "SpireAddress",
+    "SpireJava",
+    "SpireMachine",
     "SpirePresence",
+    "SpireProcessor",
     "SpireStatus",
+    "TaskPrincipal",
 )
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 
 # A lower case letter or digit followed by a capital, where camelCase starts a new word.
 _WORD_BREAK: re.Pattern[str] = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+# The TypedDict of an object's raw shape, as AMP sends it, which types the object's `data`.
+DataT = TypeVar("DataT", bound=Mapping[str, Any])
 # The class body default of each `AMPSettings` field, so the typed keyword constructor takes any of them.
 # `AMPSettings.__init_subclass__` removes it from the class again, so a field never set has no value to read.
 UNSET: Any = object()
 
 
 def _attribute_name(key: str) -> str:
-    """The snake_case attribute `AMPObject` gives a camelCase key, eg. ``"memoryMB"`` becomes ``"memory_mb"``.
+    """The snake_case attribute :class:`AMPObject` gives a camelCase key, eg. ``"memoryMB"`` becomes ``"memory_mb"``.
 
     A keyword or ``"data"`` gets a trailing underscore, so it can't hide a statement or the raw dict.
     """
@@ -97,13 +147,16 @@ def _attribute_name(key: str) -> str:
     return name
 
 
-class AMPObject:
+class AMPObject(Generic[DataT]):  # noqa: UP046 # `get_type_hints` can't resolve a `class AMPObject[DataT]` parameter on Python 3.12
     """A dict from AMP, unpacked into snake_case attributes, eg. `streamId` becomes `stream_id`.
 
     Every key is set, declared or not, so nothing AMP sends is lost. A subclass only declares the attributes it knows,
-    and those are converted by their annotation: an `AMPObject` subclass, a list of them, or an enum, where a value
+    and those are converted by their annotation: an :class:`AMPObject` subclass, a list of them, or an enum, where a value
     the library doesn't know stays as it came (the same rule as the enum fields elsewhere). Anything else is set as it
     came.
+
+    Each subclass names the TypedDict of its raw shape, eg. :class:`ShardStatus` is an ``AMPObject[ShardStatusData]``. Its
+    `data` then reads with AMP's own keys and types, eg. ``status.data["revision"]`` is an int.
 
     .. versionadded:: 6.0.0
 
@@ -114,19 +167,22 @@ class AMPObject:
 
     Attributes
     ----------
-    data : Mapping[:class:`str`, Any]
-        The dict as AMP sent it.
+    data : DataT
+        The dict as AMP sent it, typed by the subclass's TypedDict.
+        - The library doesn't check the dict against the TypedDict, so the attributes hold only what AMP sent.
+        - A declared key AMP didn't send isn't set, and reading its attribute raises :class:`AttributeError`.
 
     """
 
-    data: Mapping[str, Any]
+    data: DataT
     # The attributes `__repr__` shows, the first of these a subclass declares.
-    _repr_names: ClassVar[tuple[str, ...]] = ("id", "shard_id", "spire_id", "name", "status", "state", "kind", "online", "text")
+    _repr_names: ClassVar[tuple[str, ...]] = ("id", "shard_id", "spire_id", "name", "status", "state", "kind", "online", "text", "code")
     # Each subclass's resolved annotations, worked out on its first object.
-    _hints: ClassVar[dict[type[AMPObject], dict[str, Any]]] = {}
+    _hints: ClassVar[dict[type[AMPObject[Any]], dict[str, Any]]] = {}
 
     def __init__(self, data: Mapping[str, Any]) -> None:  # noqa: D107
-        self.data = data
+        # The TypedDict only types the dict for the reader. Any mapping is taken as AMP sent it
+        self.data = cast("DataT", data)
         hints: dict[str, Any] = self._type_hints()
 
         for key, value in data.items():
@@ -149,7 +205,7 @@ class AMPObject:
 
     @classmethod
     def _convert(cls, hint: Any, value: Any) -> Any:
-        """`value` turned into what `hint` declares, where it's an `AMPObject`, a list of them or an enum."""
+        """`value` turned into what `hint` declares, where it's an :class:`AMPObject`, a list of them or an enum."""
         if value is None:
             return None
 
@@ -167,9 +223,9 @@ class AMPObject:
 
         # An `AMPSettings` takes keywords for the caller's edits, so AMP's dict goes through `from_data`
         if isinstance(hint, type) and issubclass(hint, AMPSettings) and isinstance(value, Mapping):
-            return hint.from_data(data=value)  # pyright: ignore[reportUnknownArgumentType]
+            return hint.from_data(data=value)  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
         if isinstance(hint, type) and issubclass(hint, AMPObject) and isinstance(value, Mapping):
-            return hint(data=value)  # pyright: ignore[reportUnknownArgumentType]
+            return hint(data=value)  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
         if isinstance(hint, type) and issubclass(hint, Enum) and isinstance(value, (int, str)):
             # A number or name the library doesn't know yet stays as AMP sent it.
             try:
@@ -180,7 +236,7 @@ class AMPObject:
 
 
 @dataclass_transform(kw_only_default=True, eq_default=False)
-class AMPSettings(AMPObject):
+class AMPSettings(AMPObject[DataT]):
     """Settings an update call sends to AMP, read from AMP's reply or made from keyword arguments.
 
     .. code-block:: python
@@ -271,7 +327,7 @@ class AMPSettings(AMPObject):
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> Self:
-        """Build the object from AMP's dict, unpacked as `AMPObject` does, with no field recorded as an edit.
+        """Build the object from AMP's dict, unpacked as :class:`AMPObject` does, with no field recorded as an edit.
 
         Parameters
         ----------
@@ -285,12 +341,27 @@ class AMPSettings(AMPObject):
 
         """
         settings: Self = cls.__new__(cls)
-        AMPObject.__init__(settings, data=data)
+        AMPObject.__init__(settings, data=data)  # pyright: ignore[reportUnknownMemberType]
         object.__setattr__(settings, "_edits", set())
         return settings
 
 
-class ConsoleHistory(AMPObject):
+class CodedError(AMPObject[CodedErrorResponse]):
+    """An error AMP builds itself, eg. :attr:`ScheduleExecution.error` or :attr:`Snapshot.failure`.
+
+    .. versionadded:: 6.0.0
+    """
+
+    code: str
+    """A dotted translation key, eg. ``"shards.error.eulaRequired"``."""
+    params: Optional[dict[str, str]]
+    """Values for the `code` translation, eg. ``{"setting": "eula"}``.
+    - `None` on an error without values."""
+    message: str
+    "The English text of `code`."
+
+
+class ConsoleHistory(AMPObject[ConsoleHistoryData]):
     """``GET /api/shards/{id}/console/history``, the console lines, oldest first.
 
     .. versionadded:: 6.0.0
@@ -301,14 +372,15 @@ class ConsoleHistory(AMPObject):
     "If older lines exist, see `before_seq`."
 
 
-class ConsoleLine(AMPObject):
-    """One console line: the shard hub's `ConsoleLine` event, and each of `ConsoleHistory.lines`.
-
-    The hub's line carries no shard ID. Each shard has its own hub connection, which says whose line it is.
+class ConsoleLine(AMPObject[ConsoleLineData]):
+    """One console line: the data of a ``"console"`` event (AMP's `ConsoleLine`), and each of :attr:`ConsoleHistory.lines`.
 
     .. versionadded:: 6.0.0
     """
 
+    shard_id: str
+    """The ID of the shard the line came from.
+    - The library adds the ID of the shard whose history was read, as AMP sends a history line without a shard ID."""
     stream_id: str
     """eg. ``"main"`` (the game), ``"system"`` (AMP) or ``"update"``."""
     text: str
@@ -316,9 +388,9 @@ class ConsoleLine(AMPObject):
     seq: int
     "Rises with each line, with gaps."
     kind: str
-    """eg. ``"line"``, ``"info"``, ``"notice"``, ``"error"`` or ``"marker"``, which marks a change of `state`."""
+    """eg. ``"line"``, ``"info"``, ``"notice"``, ``"error"`` or ``"marker"``, which marks a :class:`ShardState` change."""
     state: Optional[Union[ShardState, int]]
-    "The status a marker line announces, `None` on other lines."
+    "The :class:`ShardState` a marker line announces, `None` on other lines."
     success: Optional[bool]
     "Set on the markers that end a stop or an update."
     code: Optional[str]
@@ -331,23 +403,27 @@ class ConsoleLine(AMPObject):
     """The game's log source, eg. ``"Server thread"``."""
 
 
-# TODO: Nothing makes this until the hubs come back (#3-50.1).
-# TODO: Check which fields kinds 4, 6 and 8 fill once a capture shows one (#3-47.2.1).
-# Those kinds need a game that asks the player something, a sleep-capable template and a notice.
-class LifecycleEvent(AMPObject):
-    """The shard hub's `Lifecycle` event: a step in a shard's start, stop or update.
+class LifecycleEvent(AMPObject[LifecycleEventData]):
+    """The data of a ``"lifecycle"`` event (AMP's `Lifecycle`): a step in a shard's start, stop or update.
 
     Each kind fills a few fields and leaves the rest `None`:
 
-    - `LifecycleKind.state_changed`: `state`, and on some a `message`, eg. ``"Waiting for the shard agent to report in"``.
-    - `LifecycleKind.update_progress`: `task_id`, `stage_index` (from 1), `total_stages`, `progress_percent` and `message`.
-    - `LifecycleKind.information`: the stage's name, with `task_id`, `stage_index` and `total_stages`. An
-      `update_progress` with the same text follows it.
-    - `LifecycleKind.update_complete`: `success` and `message`, just before the update's last `state_changed`.
-    - `LifecycleKind.error`: `message`, `message_code` and `message_params`, eg. ``"agent.msg.executableNotFound"``,
-      sent with a `state_changed` to `ShardState.failed_startup`.
-    - `LifecycleKind.gateway_key_published`: `gateway_public_key` on a start through a gateway, and empty on the stop.
-    - `LifecycleKind.startup_progress`: `progress_percent` and `message`, eg. ``"Preparing spawn area"``.
+    - :attr:`LifecycleKind.state_changed`: `state`, and on some a `message`, eg. ``"Waiting for the shard agent to report in"``.
+    - :attr:`LifecycleKind.update_progress`: `task_id`, `stage_index` (from 1), `total_stages`, `progress_percent` and `message`.
+    - :attr:`LifecycleKind.information`: the stage's name, with `task_id`, `stage_index` and `total_stages`. An
+      :attr:`LifecycleKind.update_progress` event with the same text comes after the `information` event.
+    - :attr:`LifecycleKind.update_complete`: `success` and `message`, just before the update's last `state_changed`.
+    - :attr:`LifecycleKind.error`: `message`, `message_code` and `message_params`, eg. ``"agent.msg.executableNotFound"``,
+      sent with a `state_changed` to :attr:`ShardState.failed_startup`.
+    - :attr:`LifecycleKind.gateway_key_published`: `gateway_public_key` on a start through a gateway, and empty on the stop.
+    - :attr:`LifecycleKind.startup_progress`: `progress_percent` and `message`, eg. ``"Preparing spawn area"``.
+    - :attr:`LifecycleKind.user_action_required`: `state`, `message`, `message_code` and `only_if`, eg.
+      ``"shards.error.eulaRequired"`` when a scheduled start is held on the game's licence. The event's `state` reads
+      :attr:`ShardState.awaiting_user_action`.
+    - :attr:`LifecycleKind.sleep_status`: `sleep_available`, `message`, `message_code` and `message_params`, eg.
+      ``"agent.msg.sleepUnavailable"`` on the start of a shard with :attr:`ShardInfraSettings.sleep_mode` on.
+    - :attr:`LifecycleKind.notice`: `message` and `message_code`, eg. ``"agent.msg.remoteConsoleConnected"`` on a start. An
+      update's notices carry its `task_id` too. A :class:`ConsoleLine` of `kind` ``"notice"`` comes with each notice.
 
     .. versionadded:: 6.0.0
     """
@@ -358,7 +434,7 @@ class LifecycleEvent(AMPObject):
     kind: Union[LifecycleKind, int]
     "A number the library doesn't know stays a plain int."
     state: Optional[Union[ShardState, int]]
-    "The new status, on a `LifecycleKind.state_changed`."
+    "The shard's new :class:`ShardState`, on a :attr:`LifecycleKind.state_changed`."
     progress_percent: Optional[int]
     gateway_public_key: Optional[str]
     task_id: Optional[str]
@@ -369,23 +445,28 @@ class LifecycleEvent(AMPObject):
     sleep_available: Optional[bool]
     agent_version: Optional[str]
     success: Optional[bool]
-    "Set on a `LifecycleKind.update_complete`."
+    "Set on a :attr:`LifecycleKind.update_complete`."
     message: Optional[str]
     """An English sentence, eg. ``"Preparing spawn area"``."""
     message_code: Optional[str]
     """A translation key for the message, eg. ``"shards.msg.launchingAgent"``."""
     message_params: Optional[dict[str, str]]
     in_console: Optional[bool]
+    only_if: Optional[int]
+    """A number AMP sets on a few events, `None` on the rest.
+    - A caller can ignore `only_if`. The number's meaning isn't known, and the library doesn't read the number.
+    - Seen as 1 on a :attr:`LifecycleKind.user_action_required`.
+    - Seen as 2 on the :attr:`LifecycleKind.state_changed` that :meth:`ShardModule.decline_shard_eula` sends."""
     timestamp: str
 
 
-# TODO: Nothing makes this until the hubs come back (#3-50.1).
-class NetworkStatus(AMPObject):
-    """The spire hub's `NetworkStatus` event: a publication, tunnel or gateway changed its status.
+class NetworkStatus(AMPObject[NetworkStatusData]):
+    """The data of a ``"network_status"`` event (AMP's `NetworkStatus`): a publication, tunnel or gateway changed.
 
-    AMP sends `(kind, json)`, the status as a JSON string with PascalCase keys. The library parses the string, so its
-    keys become attributes like any other, eg. `PublicationId` is `publication_id`. Each `kind` fills its own fields and
-    the rest are unset. A delete sends nothing for the publication or gateway itself.
+    - Each `kind` sets only the attributes whose descriptions name that `kind`.
+    - Reading an attribute AMP didn't send for the event's `kind` raises :exc:`AttributeError`. Check `kind` first, or
+      read the attribute with `getattr` and a default.
+    - Deleting a publication or gateway sends no ``"network_status"`` event for the publication or gateway itself.
 
     .. versionadded:: 6.0.0
     """
@@ -399,7 +480,7 @@ class NetworkStatus(AMPObject):
     binding_id: str
     "A gateway's ID, on `gateway`."
     state: str
-    """A publication's `PublicationState` name or a gateway's `GatewayState` name, eg. ``"Active"``."""
+    """A publication's :class:`PublicationState` name or a gateway's :class:`GatewayState` name, eg. ``"Active"``."""
     target_spire_id: str
     "The spire a publication reaches its shard on, all zeros once it's disabled."
     resolved_port: int
@@ -408,7 +489,7 @@ class NetworkStatus(AMPObject):
     "A publication's tunnel phase, through another spire."
     up: bool
     "If a tunnel is up."
-    rtt_ms: int
+    rtt_ms: float
     "A tunnel's round trip time."
     phase: str
     """A tunnel's phase, eg. ``"Provisioning"``, ``"Connecting"``, ``"AgentRejected"``, ``"Up"`` or ``"Releasing"``."""
@@ -420,7 +501,7 @@ class NetworkStatus(AMPObject):
     """eg. ``"The file does not exist."`` while a first tunnel's agent is set up."""
 
 
-class Preferences(AMPSettings):
+class Preferences(AMPSettings[PreferencesData]):
     """The logged in user's web panel preferences, from ``GET /api/users/me/preferences``.
 
     .. code-block:: python
@@ -463,7 +544,7 @@ class Preferences(AMPSettings):
     pinned_shard_ids: list[str] = UNSET
     "The IDs of the shards pinned to the web panel's overview, in the order they were pinned."
     notify_on_state_change: Optional[bool] = UNSET
-    "If the web panel notifies the logged in user when a shard's state changes or not."
+    "If the web panel notifies the logged in user when a shard's :attr:`ShardStatus.status` changes or not."
     notify_on_update_available: Optional[bool] = UNSET
     "If the web panel notifies the logged in user when an update is available or not."
     compact_shard_header: Optional[bool] = UNSET
@@ -507,7 +588,7 @@ class Preferences(AMPSettings):
     - Console and log text is shown as it is."""
     time_format: Optional[Union[TimeFormat, str]] = UNSET
     """How the web panel writes clock times, 12 or 24 hour.
-    - `None` reads as `TimeFormat.system`, which follows the logged in user's language.
+    - `None` reads as :attr:`TimeFormat.system`, which follows the logged in user's language.
     - A name the library doesn't know stays a plain str."""
 
     @classmethod
@@ -553,12 +634,35 @@ class Preferences(AMPSettings):
         )
 
 
-class RunningTask(AMPObject):
-    """One long job, such as a shard update: the tasks hub's `TaskUpsert` event, and each of ``GET /api/running-tasks``.
+class RunningSubTask(AMPObject[RunningSubTaskData]):
+    """One part of a running task, from :attr:`RunningTask.sub_tasks`, eg. a stage of an update or a server folder of an import.
 
-    A finished task leaves the list on its own after about 7 seconds. A failed one stays for about 30 minutes, unless
-    `TaskModule.delete_running_task` dismisses it or a later task of its type on the same target ends.
-    `TaskModule.get_task` reads AMP's own record of a task, with its steps.
+    .. versionadded:: 6.0.0
+    """
+
+    name: str
+    """eg. ``"Downloading"`` on an update, or the server folder's name on an import, eg. ``"mcserver"``."""
+    name_code: Optional[str]
+    progress_percent: int
+    is_indeterminate: bool
+    message: Optional[str]
+    """The part's current step, or why the part failed, eg. ``"This directory no longer exists."``."""
+    message_code: Optional[str]
+    message_params: Optional[dict[str, str]]
+    state: Union[TaskState, int]
+    "A number the library doesn't know stays a plain int."
+    target_id: Optional[str]
+
+
+class RunningTask(AMPObject[RunningTaskData]):
+    """One long job, eg. a shard update: the data of a ``"task"`` event (AMP's `TaskUpsert`), and each of ``GET /api/running-tasks``.
+
+    - A finished task's result is the task's last ``"task"`` event, the event with `is_terminal` `True`.
+        - The `state` of that event says how the task ended, eg. :attr:`TaskState.succeeded` or :attr:`TaskState.failed`.
+    - A finished task drops out of the list after a while, see :meth:`TaskModule.get_running_tasks` for how long.
+    - :meth:`TaskModule.get_task` reads AMP's own record of a task, with its steps.
+    - `action_id`, `causation_action_id` and `correlation_id` hold the ID alone, while `data` keeps AMP's wrapped form,
+      ``{"value": "..."}``.
 
     .. versionadded:: 6.0.0
     """
@@ -571,15 +675,13 @@ class RunningTask(AMPObject):
     """eg. ``"Update my-shard"``; empty on a clone or a move, which name themselves with `name_code`."""
     name_code: Optional[str]
     """A translation key, eg. ``"tasks.migration.move"`` or ``"tasks.migration.clone"``."""
-    name_params: Optional[dict[str, Any]]
+    name_params: Optional[dict[str, str]]
     """Values for the `name_code` translation, eg. the shard's `name`."""
     message: Optional[str]
     "The current step, eg. a download, or why a move failed."
     message_code: Optional[str]
     """A translation key for the step, eg. ``"tasks.migration.stage.preparing"``."""
-    message_params: Optional[dict[str, Any]]
-    speed: Optional[str]
-    """How fast a clone or a move copies, eg. ``"56.2 MB/s"``."""
+    message_params: Optional[dict[str, str]]
     progress_percent: int
     is_indeterminate: bool
     state: Union[TaskState, int]
@@ -587,20 +689,21 @@ class RunningTask(AMPObject):
     is_cancellable: bool
     "`True` on clones and moves, even once finished, and `False` on updates."
     is_primary: bool
-    principal: Principal
+    principal: TaskPrincipal
     visibility: int
     target_type: str
     """eg. ``"Shard"``."""
     target_id: str
-    correlation_id: WrappedID
-    causation_action_id: Optional[WrappedID]
-    action_id: WrappedID
+    correlation_id: str
+    causation_action_id: Optional[str]
+    action_id: str
     origin: int
-    root_principal: Principal
+    root_principal: TaskPrincipal
     owner_spire_id: str
-    "The spire running the task, the target one for a move or a clone."
+    "The spire running the task. For a move or a clone, the spire the shard goes to."
     run_id: str
-    sub_tasks: list[Any]
+    sub_tasks: list[RunningSubTask]
+    "The task's parts, eg. the stages of an update or the server folders of an import, empty on a task without parts."
     started_at: str
     completed_at: Optional[str]
     cancellation_requested_at: Optional[str]
@@ -608,10 +711,26 @@ class RunningTask(AMPObject):
     is_terminal: bool
     """If the task has finished.
     - Only a finished task can be dismissed."""
+    stale_in_seconds: Optional[int]
+    """How many seconds the running task has left to report progress before it counts as stale, eg. 120.
+    - The web panel flags a stale task for attention.
+    - `None` once the task has finished, and on a task without the countdown, eg. a move or a snapshot."""
+    expires_in_seconds: Optional[int]
+    """How many seconds until the finished task drops out of :meth:`TaskModule.get_running_tasks`, eg. 6 for a task that
+    succeeded and 1800 for a failed task.
+    - `None` while the task runs."""
+
+    def __init__(self, data: Mapping[str, Any]) -> None:  # noqa: D107
+        super().__init__(data=data)
+        # AMP wraps these IDs as `{"value": "..."}`. We keep the bare ID
+        for name in ("action_id", "causation_action_id", "correlation_id"):
+            wrapped: Any = getattr(self, name, None)
+            if isinstance(wrapped, Mapping):
+                setattr(self, name, wrapped.get("value"))  # pyright: ignore[reportUnknownMemberType]
 
 
-class ScheduleExecution(AMPObject):
-    """One run of a schedule: the shard hub's `ScheduleRun` event, and each of ``GET .../schedules/{id}/history``.
+class ScheduleExecution(AMPObject[ScheduleExecutionData]):
+    """One run of a schedule: the data of a ``"schedule_run"`` event, and each of ``GET .../schedules/{id}/history``.
 
     A run pushes ``"Running"``, then ``"Succeeded"`` with its `step_outcomes`. A disabled schedule's run only
     pushes ``"Skipped"``.
@@ -640,17 +759,48 @@ class ScheduleExecution(AMPObject):
     attempt_number: int
     worker_node: Optional[str]
     "The spire that ran it."
-    error: Optional[CodedErrorResponse]
+    error: Optional[CodedError]
     """The run's first error that no step handled, eg. ``"schedule.journal.notRunning"``.
     - Set for a ``"Failed"`` run and a ``"CompletedWithErrors"`` run.
     - A ``"Skipped"`` run carries why AMP skipped the run, eg. ``"schedule.journal.alreadyFired"``.
     - `None` for a run without such an error."""
-    step_outcomes: list[ScheduleStepOutcome]
+    step_outcomes: list[ScheduleStepResult]
     duration: Optional[str]
     "`None` while it runs."
 
 
-class ShardInfra(AMPObject):
+class ScheduleStepResult(AMPObject[ScheduleStepOutcome]):
+    """How one step of a schedule's run went, from :attr:`ScheduleExecution.step_outcomes`.
+
+    .. versionadded:: 6.0.0
+    """
+
+    step_id: str
+    "The step's `id`, as AMP gave it when the schedule was saved."
+    lane: str
+    """eg. ``"main"``, or ``"bg:<step id>"`` for the steps an un-awaited task runs after it."""
+    # TODO: Check `NotReached` once a capture shows one.
+    # Its meaning is from AMP's OpenAPI `StepOutcome`, a step that never ran.
+    status: str
+    """``"Succeeded"``, ``"Failed"``, ``"Skipped"`` or ``"NotReached"``.
+    - ``"Skipped"`` for a step in a branch the run didn't take, eg. a step of a ``"switch"`` case that didn't match.
+    - ``"NotReached"`` for a step the run never got to."""
+    detail: Optional[CodedError]
+    """What the step did, as a code, eg. ``"schedule.journal.killed"`` for a ``"power.kill"`` step.
+    - The step's outcome when `status` is ``"Succeeded"``.
+    - The step's error when `status` is ``"Failed"``, eg. ``"shards.error.eulaRequired"`` for a ``"power.start"`` step.
+    - The branch or case an ``"if"`` or ``"switch"`` step took.
+    - `None` for a ``"Skipped"`` step."""
+    started_at: Optional[str]
+    """When the step started.
+    - `None` for a ``"Skipped"`` step, in a branch the run didn't take.
+    - A ``"switch"`` step has its own `started_at`, even when the run skipped the steps of the cases that didn't match."""
+    duration: Optional[str]
+    """A time span.
+    - `None` for a step in a branch the run didn't take, and for the ``"switch"`` step itself."""
+
+
+class ShardInfra(AMPObject[ShardInfraData]):
     """How a shard runs and what its spire and template allow, from ``GET /api/shards/{id}/infra``.
 
     :meth:`ShardModule.update_shard_infra` changes the `settings`.
@@ -665,14 +815,16 @@ class ShardInfra(AMPObject):
     "If the shard's spire runs Linux or not."
     container_policy: int
     """The template's container support and preference for each system, as flags, eg. 6.
-    - It only recommends a `ShardInfraSettings.container_mode`."""
+    - The template's `container_policy` only recommends a :attr:`ShardInfraSettings.container_mode`.
+    - AMP runs the shard in the `container_mode` set on the shard, whatever `container_policy` recommends."""
     logical_cores: int
     "The number of logical CPU cores on the shard's spire."
     template_os: int
     "The systems the template runs on, as flags: 1 Windows, 2 Linux."
     supports_sleep: bool
     """If the shard's template can sleep or not.
-    - `ShardInfraSettings.sleep_mode` does nothing on a template that can't sleep."""
+    - AMP saves :attr:`ShardInfraSettings.sleep_mode` on a template that can't sleep, without an error.
+    - A shard whose template can't sleep never sleeps, even with `sleep_mode` on."""
     tracks_users: bool
     """If the game reports players connecting or not.
     - Analytics and geo filtering do nothing on a game that doesn't report players."""
@@ -680,14 +832,14 @@ class ShardInfra(AMPObject):
     """If the game also reports the address a player connected from or not.
     - Geo filtering and the analytics country breakdown need the address."""
     disk_enforce_percent: int
-    """How far into `ShardInfraSettings.disk_limit_mb` a disk scan counts the shard as over its limit, in percent,
+    """How far into :attr:`ShardInfraSettings.disk_limit_mb` a disk scan counts the shard as over its limit, in percent,
     eg. 105.
     - Past it, AMP also refuses an upload to the shard, from AMP's docs and not seen live."""
     max_minimum_session_seconds: int
-    "The most `ShardInfraSettings.minimum_session_time_for_retention` can be set to, in seconds, eg. 6000."
+    "The most :attr:`ShardInfraSettings.minimum_session_time_for_retention` can be set to, in seconds, eg. 6000."
 
 
-class ShardInfraSettings(AMPSettings):
+class ShardInfraSettings(AMPSettings[ShardInfraSettingsResponse]):
     """A shard's settings for how it runs: container, limits, start up, analytics and geo filtering.
 
     .. code-block:: python
@@ -700,7 +852,7 @@ class ShardInfraSettings(AMPSettings):
         # Or set only the settings to change, with no read first
         await shard.update_infra(settings=ShardInfraSettings(memory_limit_mb=4096, cpu_limit=1.5))
 
-    - `ShardInfra.settings` holds them, from :meth:`ShardModule.get_shard_infra`.
+    - :attr:`ShardInfra.settings` holds them, from :meth:`ShardModule.get_shard_infra`.
     - :attr:`Shard.infra_settings` holds the settings a shard was made with.
     - :meth:`ShardModule.update_shard_infra` changes them, sending only the settings changed on the object.
     - Reading a setting that wasn't read from AMP or given raises :exc:`AttributeError`.
@@ -728,7 +880,7 @@ class ShardInfraSettings(AMPSettings):
     """If the shard sleeps while no player is connected or not.
     - While asleep, AMP stops the game and holds its ports, so the shard still shows online.
     - AMP starts the game again when a player tries to connect.
-    - It does nothing unless the template can sleep, see `ShardInfra.supports_sleep`.
+    - It does nothing unless the template can sleep, see :attr:`ShardInfra.supports_sleep`.
     - A change takes effect when the shard next starts."""
     advertised_address: str = UNSET
     """The address players are given for the shard, eg. ``"play.example.com"`` or ``"play.example.com:25565"``.
@@ -740,7 +892,7 @@ class ShardInfraSettings(AMPSettings):
     - AMP ignores it when `advertised_address` already has a port."""
     container_mode: Union[ShardContainerMode, str] = UNSET
     """How the shard runs, straight on its spire or in a container.
-    - `ShardContainerMode` says what each mode does.
+    - :class:`ShardContainerMode` says what each mode does.
     - A name the library doesn't know stays a plain str."""
     container_image_override: Optional[str] = UNSET
     """The container image to run instead of the template's, `None` for the template's image.
@@ -820,6 +972,8 @@ class ShardInfraSettings(AMPSettings):
     """The console command that disconnects a player blocked by geo filtering, eg. ``'kick "{UserName}" "{Reason}"'``.
     - ``{UserName}``, ``{UserID}``, ``{Reason}``, ``{CountryCode}`` and ``{CountryName}`` are replaced.
     - ``{Reason}`` is `geo_filter_kick_message`."""
+    # TODO: Check the `disk_enforce_percent` threshold against a live disk scan.
+    # It's from AMP's OpenAPI `ShardInfraContext.diskEnforcePercent`. The stepped limits of #3-66 fit 100 and 105 alike.
     disk_limit_mb: int = UNSET
     """The disk limit in MB for the shard's folder, 0 for no limit.
     - It holds for a shard in a container and a native shard alike.
@@ -828,7 +982,8 @@ class ShardInfraSettings(AMPSettings):
       :meth:`SpireModule.get_spire_usage`.
     - AMP gives no other warning, neither a platform warning nor an entry in :meth:`Panel.get_shards_awaiting_action`.
     - AMP stops the shard at the first disk scan that finds it over the limit.
-    - A scan counts the shard as over the limit at `ShardInfra.disk_enforce_percent` of it, from AMP's docs."""
+    - A disk scan counts the shard as over its disk limit once the shard uses :attr:`ShardInfra.disk_enforce_percent`
+      percent of the disk limit."""
     import_config_files_from_sftp: bool = UNSET
     """If AMP reads a config file it manages back into the shard's settings when the file is written over SFTP or not.
     - With it on, the change shows in the shard's settings within seconds.
@@ -853,16 +1008,22 @@ class ShardInfraSaveResult(ShardInfraSettings):
     # Tried on AMP 3.0.2: a `maxUsersCap` of 2 on `teeworlds`, `solace-crafting` and `minecraft-java` lowered `$MaxUsers`
     # each time, with it `None`. AMP's text says it's for a template that doesn't let AMP change the setting, and none
     # of the three has `$MaxUsers` read-only.
-    clamp_refused: Optional[CodedErrorResponse] = UNSET
+    clamp_refused: Optional[CodedError] = UNSET
     """Why the game's `$MaxUsers` wasn't lowered to a new `max_users_cap`, eg. ``"shards.error.maxUsersClampRefused"``.
     - `None` when `$MaxUsers` was lowered, or didn't need to be.
     - AMP saves the cap either way."""
 
+    # Only the type checker sees this property. A `data` annotation in the class body would be a field of the keyword constructor
+    if TYPE_CHECKING:
 
-class ShardMetrics(AMPObject):
-    """One sample of a running shard's load: the shard hub's `Metrics` event, and each of ``GET .../metrics``.
+        @property
+        def data(self) -> ShardInfraSaveResultData: ...  # noqa: D102  # pyright: ignore[reportIncompatibleVariableOverride]
 
-    The hub sends one every 3 seconds while the shard runs.
+
+class ShardMetrics(AMPObject[ShardMetricsData]):
+    """One sample of a running shard's load: the data of a ``"metrics"`` event (AMP's `Metrics`), and each of ``GET .../metrics``.
+
+    AMP sends a ``"metrics"`` event every 3 seconds while the shard runs.
 
     .. versionadded:: 6.0.0
     """
@@ -890,10 +1051,11 @@ class ShardMetrics(AMPObject):
     "The shard's ports that are listening now."
 
 
-class ShardMigration(AMPObject):
-    """A shard's latest move: the shard hub's `Migration` event, and ``GET /api/shards/{id}/migration``.
+class ShardMigration(AMPObject[ShardMigrationData]):
+    """A shard's latest move: the data of a ``"migration"`` event (AMP's `Migration`), and ``GET /api/shards/{id}/migration``.
 
-    The hub pushes it as the counters move, through `MigrationStatus.copying`, `validating` and `awaiting_cleanup`.
+    AMP sends a ``"migration"`` event as the counters move, through :attr:`MigrationStatus.copying`, `validating` and
+    `awaiting_cleanup`.
 
     .. versionadded:: 6.0.0
     """
@@ -903,7 +1065,7 @@ class ShardMigration(AMPObject):
     owner_spire_id: str
     "The spire running the move, the target one."
     run_id: str
-    "The move's `RunningTask.run_id` too."
+    "The move's :attr:`RunningTask.run_id` too."
     source_datastore_id: str
     target_datastore_id: str
     source_shard_id: str
@@ -927,7 +1089,7 @@ class ShardMigration(AMPObject):
     bytes_done: int
     error: Optional[str]
     """An English sentence on a failed move, eg. ``"The move failed. The server was left stopped on its source spire. ..."``,
-    or ``"Cancelled."`` after `ShardModule.cancel_shard_migration`."""
+    or ``"Cancelled."`` after :meth:`ShardModule.cancel_shard_migration`."""
     started_at: str
     finished_at: Optional[str]
     started_by_user_id: str
@@ -935,6 +1097,10 @@ class ShardMigration(AMPObject):
     """If the move starts the shard on the target once it's done: the `start_after_move` it was started with, or else
     its `stop_if_running`. AMP clears it to `False` once it has started the shard, so a finished move that did reads
     `False`."""
+    # TODO: Check `items_left_out` once a move skips an item live.
+    # The meaning is from the web panel's text, and no move seen live skipped an item.
+    items_left_out: int
+    """How many items the move's copy skipped, 0 when the copy skipped no items."""
     is_active: bool
     """If the move is still running.
     - `True` only while copying."""
@@ -943,32 +1109,53 @@ class ShardMigration(AMPObject):
     - `True` only while copying."""
 
 
-# TODO: Check against the hub captures and `ShardModule.get_shard_users` once a player joins (#3-47.2.1).
-# The fields are the web panel's: it reads `id`, `name` and `sessionId`.
-class ShardPlayer(AMPObject):
-    """A player on a shard: each of ``GET /api/shards/{id}/users``, the shard hub's `UserRoster` list, and its
-    `UserJoined` and `UserLeft` events.
+class ShardPlayer(AMPObject[ShardPlayerData]):
+    """A player on a shard: each of ``GET /api/shards/{id}/users``, each of a ``"players"`` event's list, and the data of a
+    ``"player_joined"`` or ``"player_left"`` event (AMP's `UserRoster`, `UserJoined` and `UserLeft`).
+
+    A ``"player_left"`` event's data repeats the player's ``"player_joined"`` data, `joined_at` included.
 
     .. versionadded:: 6.0.0
     """
 
+    shard_id: str
+    """The ID of the shard the player is on.
+    - The library adds the ID from the event or the call, as AMP sends a player without a shard ID."""
     id: str
     """The player's ID in the game, eg. a Minecraft UUID.
-    - `id_kind` says which kind of ID it is."""
+    - `id_kind` says which kind of ID it is.
+    - A game that only reports names repeats `name` in `id`, eg. ``"factorio"``."""
     name: str
     session_id: str
-    "Empty on `minecraft-java`."
+    """Empty on ``"minecraft-java"`` and ``"factorio"``."""
     endpoint: Optional[str]
     """The address and port the player connected from, as the shard sees it, `None` when it's not known. Under rootless
     Podman that is the container network's address, eg. ``"10.0.2.100:58590"``, instead of the player's address."""
     joined_at: str
     "When the player joined, an ISO 8601 time."
     id_kind: str
-    """What `id` is, eg. ``"minecraft-uuid"``."""
+    """What `id` is, eg. ``"minecraft-uuid"``, or ``"name"`` where `id` repeats `name`."""
 
 
-class ShardSnapshots(AMPObject):
-    """A shard's snapshots as a tree and any restore in progress: the shard hub's `Snapshot` event, and ``GET .../snapshots``.
+class ShardSleepInfo(AMPObject[ShardSleepStatus]):
+    """A running shard's ability to sleep, and the reason when the shard can't, from :attr:`ShardStatus.sleep`.
+
+    .. versionadded:: 6.0.0
+    """
+
+    available: bool
+    "`True` when the shard can sleep, as AMP worked out when the shard last started."
+    reason: Optional[str]
+    "Why the shard can't sleep, in English, `None` when the shard can sleep."
+    reason_code: Optional[str]
+    """A translation key for `reason`, eg. ``"agent.msg.sleepUnavailable"``."""
+    reason_params: Optional[dict[str, str]]
+    "Values for the `reason_code` translation."
+    reported_at: str
+
+
+class ShardSnapshots(AMPObject[ShardSnapshotsData]):
+    """A shard's snapshots as a tree and any restore in progress: the data of a ``"snapshot"`` event, and ``GET .../snapshots``.
 
     .. versionadded:: 6.0.0
     """
@@ -979,7 +1166,7 @@ class ShardSnapshots(AMPObject):
     "Each one's `parent_id` links the tree."
     head_id: Optional[str]
     "The newest snapshot."
-    settings: SnapshotSettingsResponse
+    settings: SnapshotLimits
     restoring_id: Optional[str]
     restore_stage: Union[SnapshotStage, int]
     restore_processed: int
@@ -989,10 +1176,12 @@ class ShardSnapshots(AMPObject):
     restore_run_id: str
 
 
-class ShardStatus(AMPObject):
-    """A shard's live state: the shard hub's `ShardStateChanged` event, and ``GET /api/shards/{id}/state``.
+class ShardStatus(AMPObject[ShardStatusData]):
+    """A shard's :class:`ShardState`, load and errors: the data of a ``"state"`` event, and ``GET /api/shards/{id}/state``.
 
-    The hub sends it often, also with an unchanged `status` when only the heartbeat or the metrics moved.
+    - :attr:`Shard.state` holds the latest :class:`ShardStatus` from a ``"state"`` event.
+    - :meth:`Shard.get_state` reads a current :class:`ShardStatus` from AMP.
+    - AMP sends a ``"state"`` event often, also with an unchanged `status` when only the heartbeat or the metrics moved.
 
     .. versionadded:: 6.0.0
     """
@@ -1000,9 +1189,10 @@ class ShardStatus(AMPObject):
     shard_id: str
     tenant_id: str
     status: Union[ShardState, int]
-    "A number the library doesn't know stays a plain int."
+    """The shard's :class:`ShardState`, eg. :attr:`ShardState.running_ready`.
+    - A number the library doesn't know stays a plain int."""
     revision: int
-    metrics: Optional[ShardStateMetrics]
+    metrics: Optional[ShardStatusMetrics]
     "`None` while stopped."
     last_heartbeat: str
     active_task_id: Optional[str]
@@ -1029,44 +1219,78 @@ class ShardStatus(AMPObject):
     """eg. ``"shards.msg.launchStage.container"``."""
     status_params: Optional[dict[str, str]]
     started_at: Optional[str]
-    # TODO: Reword the field doc once a running shard's state says if the shard can sleep (U18b).
-    # As of AMP 3.0.1 it reads `None` on a running `minecraft-java` shard.
-    sleep: Optional[ShardSleepStatus]
-    """If the shard can sleep, and why not.
-    - `None` doesn't mean the shard can sleep, as AMP sends `None` for a running shard that can't."""
+    sleep: Optional[ShardSleepInfo]
+    """If the shard can sleep, as AMP worked out when the shard last started, and why not.
+    - Set while a shard with :attr:`ShardInfraSettings.sleep_mode` on runs, once AMP has worked out if the shard can sleep.
+    - `None` on a shard with `sleep_mode` off, even while the shard runs. `None` doesn't mean the shard can sleep."""
     is_running: bool
     is_stopped: bool
     awaits_licence: bool
     """If the shard is held waiting on its game's licence or not.
 
-    - A start no person was waiting on, eg. a scheduled start, is held before anything launches.
-    - A restart of the stopped shard is held too, though AMP answers the restart with 409.
-    - A person's start is refused with 409 and isn't held, so the shard stays stopped.
-    - While the shard is held, its `status` reads `ShardState.awaiting_user_action`.
-    - `ShardModule.accept_shard_eula` or `ShardModule.decline_shard_eula` sets `status` back to `ShardState.stopped`.
-      Accepting doesn't start the shard.
+    - A held shard's `status` reads :attr:`ShardState.awaiting_user_action`, and the game doesn't launch.
+    - A start no person was waiting on, eg. a schedule's ``"power.start"`` step, holds the shard.
+    - :meth:`ShardModule.start_shard` and :meth:`ShardModule.restart_shard` say how each call answers a shard whose
+      licence isn't accepted.
+    - To release the held shard, accept the licence with :meth:`ShardModule.accept_shard_eula`. The call sets `status`
+      back to :attr:`ShardState.stopped`.
+    - Accepting the licence doesn't start the shard. Call :meth:`ShardModule.start_shard` after.
+    - :meth:`ShardModule.decline_shard_eula` also sets `status` back to :attr:`ShardState.stopped`, without accepting
+      the licence.
     """
     awaits_settings: bool
     """If the shard is held waiting for its required settings to be given a value or not.
-    - A start no person was waiting on, eg. a scheduled start, is held before anything launches.
-    - A person's start and a restart are refused with 409 and aren't held, so the shard stays stopped.
-    - While the shard is held, its `status` reads `ShardState.awaiting_user_action`, and its `last_error_code` reads
-      ``"shards.error.settingRequiredBeforeStart"`` with the settings in `last_error_params`.
-    - `ShardModule.set_shard_settings` giving each required setting a value sets `status` back to
-      `ShardState.stopped`. It doesn't start the shard."""
+    - A held shard's `status` reads :attr:`ShardState.awaiting_user_action`, and the game doesn't launch.
+    - A held shard's `last_error_code` reads ``"shards.error.settingRequiredBeforeStart"``, with the settings in
+      `last_error_params`.
+    - A start no person was waiting on, eg. a schedule's ``"power.start"`` step, holds the shard.
+    - :meth:`ShardModule.start_shard` and :meth:`ShardModule.restart_shard` say how each call answers a shard with an
+      empty required setting.
+    - To release the held shard, give each required setting a value with :meth:`ShardModule.set_shard_settings`. The
+      call sets `status` back to :attr:`ShardState.stopped`.
+    - Saving the values doesn't start the shard. Call :meth:`ShardModule.start_shard` after."""
     awaits_person: bool
     """If the shard is held waiting on a person or not, for its licence (`awaits_licence`) or its required settings
     (`awaits_settings`).
-    - A held shard is listed by `Panel.get_shards_awaiting_action`.
+    - A held shard is listed by :meth:`Panel.get_shards_awaiting_action`.
     - It stays `False` while a game's sign-in prompt waits, see `sign_in_url`."""
     accepts_traffic: bool
     is_busy: bool
 
 
-class Snapshot(AMPObject):
-    """One snapshot (a backup), from `ShardSnapshots.nodes`.
+class ShardStatusMetrics(AMPObject[ShardStateMetrics]):
+    """A running shard's load, from :attr:`ShardStatus.metrics`.
 
-    Taking or restoring a snapshot answers with a `Snapshot` too.
+    The names differ from :class:`ShardMetrics`:
+
+    - `cpu_usage_percent` is :attr:`ShardMetrics.cpu_percent`.
+    - `memory_usage_mb` is :attr:`ShardMetrics.memory_mb`.
+    - `memory_limit_mb` is :attr:`ShardMetrics.memory_limit_mb`.
+    - `disk_read_kbps` is :attr:`ShardMetrics.io_read_kbps`, rounded down to a whole number.
+    - `disk_write_kbps` is :attr:`ShardMetrics.io_write_kbps`, rounded down to a whole number.
+    - `network_in_kbps`, `network_out_kbps` and `task_queue_length` have no :class:`ShardMetrics` attribute.
+
+    .. versionadded:: 6.0.0
+    """
+
+    cpu_usage_percent: float
+    memory_usage_mb: int
+    memory_limit_mb: int
+    # TODO: Check if `active_connections` matches `ShardMetrics.active_users` once a capture has a player connected.
+    # Every 3.0.4 capture read 0 for both.
+    active_connections: int
+    network_in_kbps: int
+    network_out_kbps: int
+    disk_read_kbps: int
+    disk_write_kbps: int
+    task_queue_length: int
+
+
+class Snapshot(AMPObject[SnapshotData]):
+    """One snapshot (a backup), from :attr:`ShardSnapshots.nodes`.
+
+    :meth:`ShardModule.take_shard_snapshot` and :meth:`ShardModule.restore_shard_snapshot` return a :class:`Snapshot`
+    too.
 
     .. versionadded:: 6.0.0
     """
@@ -1084,8 +1308,8 @@ class Snapshot(AMPObject):
     """AMP fills an empty one, eg. ``"Partial backup of app configuration."``."""
     sticky: bool
     "Doesn't stop a delete."
-    failure: Optional[CodedErrorResponse]
-    """Why the snapshot failed, when its `status` is `SnapshotState.failed`, eg. ``"tasks.snapshot.failed"``.
+    failure: Optional[CodedError]
+    """Why the snapshot failed, when its `status` is :attr:`SnapshotState.failed`, eg. ``"tasks.snapshot.failed"``.
     - Its `params` carry a `correlationId`, the reference AMP's message gives.
     - `None` for a snapshot that didn't fail."""
     skipped_files: list[str]
@@ -1113,18 +1337,119 @@ class Snapshot(AMPObject):
     zip_file_name: str
 
 
-class SpirePresence(AMPObject):
-    """One spire and if it's online: the spire hub's `SpirePresence` event, and each of ``GET /api/spires/roster``.
-
-    The hub pushes one when a spire goes offline or comes back, some seconds after it does.
+class SnapshotLimits(AMPObject[SnapshotSettingsResponse]):
+    """A shard's snapshot limits, from :attr:`ShardSnapshots.settings`.
 
     .. versionadded:: 6.0.0
     """
 
-    spire: SpireResponse
+    max_backup_size_mb: int
+    "0 for no limit."
+    max_total_storage_mb: int
+    "0 for no limit."
+    stop_when_no_quiesce: bool
+
+
+class SpireAddress(AMPObject[SpireIPAddress]):
+    """One of the addresses a spire's machine reports, from :attr:`SpireMachine.reported_ips`.
+
+    .. versionadded:: 6.0.0
+    """
+
+    address: str
+    is_v6: bool
+    is_internal: bool
+    is_dhcp: Optional[bool]
+    is_primary: bool
+    is_tunnel: bool
+    interface_name: str
+
+
+class SpireJava(AMPObject[SpireJavaRuntime]):
+    """A Java installed on a spire's machine, from :attr:`SpireMachine.installed_java`, for a game that isn't in a container.
+
+    .. versionadded:: 6.0.0
+    """
+
+    path: str
+    """The Java program, the value a setting takes, eg. ``"/usr/lib/jvm/java-21-openjdk-amd64/bin/java"``, or
+    ``"$PATH/java"`` for whichever Java the machine finds at launch."""
+    major_version: int
+    "eg. 21, or 0 when AMP couldn't tell."
+    vendor: str
+    """eg. ``"OpenJDK"`` or ``"Adoptium"``, empty when AMP couldn't tell."""
+    kind: str
+    """``"JDK"`` or ``"JRE"``, empty when AMP couldn't tell.
+    - A JRE package can read ``"JDK"``."""
+    name: str
+    """The install folder's name, eg. ``"java-21-openjdk-amd64"``."""
+    is_default: bool
+    "If the Java is the one the machine's PATH finds or not."
+    is_system_default: bool
+    """If the Java is the ``"$PATH/java"`` entry or not.
+    - `False` for a fixed install."""
+    in_usual_directory: bool
+    """`True` when the install is in one of the fixed folders AMP searches on every machine.
+    - The folders include ``/usr/lib/jvm`` on Linux and ``Eclipse Adoptium`` under ``Program Files`` on Windows.
+    - AMP's docs name only those two folders, and say the list holds other folders like them.
+    - `False` for an install found only through the machine's `JAVA_HOME` or `PATH`, and for the ``"$PATH/java"`` entry.
+    - When a template names a Java major version, a shard's agent picks an install of that version from the same
+      folders.
+    - Only an install in one of these folders is sure to be found by the shard's agent."""
+
+
+class SpireMachine(AMPObject[SpirePlatform]):
+    """The machine a spire runs on, from :attr:`SpireStatus.platform`.
+
+    .. versionadded:: 6.0.0
+    """
+
+    os: int
+    "eg. 2 on Ubuntu."
+    architecture: int
+    "eg. 1 on x86_64."
+    os_name: str
+    hardware_name: str
+    hostname: str
+    cpu: SpireProcessor
+    installed_ram_mb: int
+    virtualization: int
+    "eg. 5 on a QEMU/KVM VM."
+    reported_ips: list[SpireAddress]
+    installed_java: list[SpireJava]
+    "Empty with no Java installed."
+    external_ip: str
+    "The address the internet sees the machine as, empty when AMP couldn't find the address."
+    reachability: str
+    """``"Unknown"``, ``"Direct"``, ``"Nat"`` (needs a port forward) or ``"Cgnat"`` (only a tunnel works)."""
+    free_disk_mb: int
+    total_disk_mb: int
+    free_ram_mb: int
+    load_avg_percent: int
+    reported_at: str
+
+
+class SpirePresence(AMPObject[SpirePresenceData]):
+    """A spire's presence: the data of a ``"spire_presence"`` event (AMP's `SpirePresence`), and each of ``GET /api/spires/roster``.
+
+    AMP sends a ``"spire_presence"`` event when a spire goes offline or comes back, some seconds after the change, eg.
+    about 15 seconds after the spire's AMP stops and about 7 seconds after the spire's AMP starts again.
+
+    .. versionadded:: 6.0.0
+    """
+
+    # Declared for pyright only. `AMPObject` sets the dict AMP sent, as `get_type_hints` can't resolve `Spire` at run
+    # time. The panel swaps the dict for its `Spire` object.
+    if TYPE_CHECKING:
+        spire: Spire
+        """The panel's :class:`Spire` object for the spire, which :meth:`Panel.get_spire` also returns.
+        - The panel brings the :class:`Spire` object's `data` up to date from this presence.
+        - ``data["spire"]`` holds AMP's raw record of the spire."""
     online: bool
+    "`True` when the spire is online."
     last_seen: Optional[str]
-    """The spire's last contact, when it went offline.
+    """When the panel last heard from the spire, an ISO 8601 time.
+    - Set while the spire is online too, where `last_seen` reads close to now.
     - `None` if the spire never made contact."""
     version: Optional[str]
     "The AMP version the spire last reported, `None` if it never has."
@@ -1136,11 +1461,30 @@ class SpirePresence(AMPObject):
     - `None` if the spire was never seen."""
 
 
-class SpireStatus(AMPObject):
-    """A spire's live load: the spire hub's `SpireState` event, and ``GET /api/spires/{id}/state``.
+class SpireProcessor(AMPObject[SpireCPU]):
+    """The processor of a spire's machine, from :attr:`SpireMachine.cpu`.
 
-    The hub sends one every 3 seconds for each joined spire. An unknown spire ID gets a 200 from the REST call,
-    without an error. The reply reads `online` `False`, with zeros and no `platform`.
+    .. versionadded:: 6.0.0
+    """
+
+    sockets: int
+    cores: int
+    threads: int
+    model_name: str
+    vendor: str
+    total_cores: int
+    total_threads: int
+
+
+class SpireStatus(AMPObject[SpireStatusData]):
+    """A spire's live load: the data of a ``"spire_state"`` event, and ``GET /api/spires/{id}/state``.
+
+    - :attr:`Spire.state` holds the latest :class:`SpireStatus` from a ``"spire_state"`` event.
+    - :meth:`Spire.get_state` reads a current :class:`SpireStatus` from AMP.
+    - AMP sends a ``"spire_state"`` event every 3 seconds for each joined spire.
+    - No ``"spire_state"`` event comes for an offline spire until a :class:`SpirePresence` reports the spire online again.
+    - :meth:`SpireModule.get_spire_state` answers an unknown spire ID without an error. The :class:`SpireStatus` the
+      call returns reads `online` `False`, with zeros and no `platform`.
 
     .. versionadded:: 6.0.0
     """
@@ -1156,11 +1500,31 @@ class SpireStatus(AMPObject):
     network_out_kbps: float
     disk_active_percent: Optional[float]
     bus_latency_ms: float
-    platform: Optional[SpirePlatform]
+    platform: Optional[SpireMachine]
     report_age_seconds: Optional[float]
-    """How many seconds ago the panel that answered received the spire's full report, which these figures come from,
-    by that panel's clock.
-    - `None` before the panel has received a report."""
+    """How many seconds ago the answering spire received the full report of `spire_id`'s spire, by the answering spire's clock.
+    - The answering spire is the spire whose API answered the call. Any enrolled spire serves the panel API, so the
+      answering spire can be any enrolled spire.
+    - The figures come from that report.
+    - `None` before the answering spire has received a report."""
     report_stale: bool
     """If the spire's latest full report is older than the panel allows or not.
     - With it `True`, the figures and `platform` may be out of date."""
+
+
+class TaskPrincipal(AMPObject[Principal]):
+    """Who or what acted on a running task, from :attr:`RunningTask.principal` and :attr:`RunningTask.root_principal`.
+
+    .. versionadded:: 6.0.0
+    """
+
+    kind: int
+    "eg. 0 for a user and 1 for AMP itself."
+    user_id: Optional[str]
+    "The ID of the user who acted, when `kind` is 0."
+    user_display_name: Optional[str]
+    "The name of the user who acted, when `kind` is 0."
+    on_behalf_of_user_id: Optional[str]
+    on_behalf_of_user_display_name: Optional[str]
+    system_source: Optional[str]
+    """The part of AMP that acted, eg. ``"Auth"``, ``"Reconciler"`` or ``"SpireHost"``, when `kind` is 1."""

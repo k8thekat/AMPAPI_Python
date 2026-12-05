@@ -110,7 +110,9 @@ class CloneContent(IntFlag):
 # TODO: Drop `fault` from the order once a connecting gateway's `state` reads `Connecting` rather than `Fault` (U26b).
 # As of AMP 3.0.2 a new gateway still reads `Fault` while its tunnel connects.
 class GatewayState(StrEnum):
-    """A gateway's `state`, named as the web panel names it. AMP sends the name, which each member equals.
+    """A gateway's `state`, named as the web panel names it.
+
+    AMP sends the value as a string, eg. ``"Active"``. ``GatewayState(state)`` turns the string into the member.
 
     A new gateway's `state` reads `provisioning`, then `fault` while the gateway's tunnel connects, then
     `awaiting_shard` until a shard that was running restarts, then `connecting` and `active`. The web panel's code also
@@ -131,7 +133,9 @@ class GatewayState(StrEnum):
 # Their names are from AMP's OpenAPI `HttpsCheckState`. Only `Done` and `Failed` were seen live, from two checks and
 # an idle setup status.
 class HTTPSCheckState(StrEnum):
-    """Where one check of the HTTPS setup stands, a `HTTPSCheck.state`. AMP sends the name, which each member equals.
+    """Where one check of the HTTPS setup stands, a `HTTPSCheck.state`.
+
+    AMP sends the value as a string, eg. ``"Done"``. ``HTTPSCheckState(state)`` turns the string into the member.
 
     .. versionadded:: 6.0.0
     """
@@ -144,8 +148,6 @@ class HTTPSCheckState(StrEnum):
     warning = "Warning"
 
 
-# TODO: Check kinds 4, 6 and 8 once a capture shows one (#3-47.2.1).
-# Their names are the web panel's; every other kind was seen live.
 class LifecycleKind(IntEnum):
     """A shard hub `Lifecycle` event's `kind`, named as the web panel names it. AMP sends the number.
 
@@ -190,11 +192,15 @@ class MigrationStatus(IntEnum):
 # Their names are from AMP's OpenAPI `PrivateNetworkPathKind`. Only `Direct` was seen live, on a network across two
 # spires with no entry node.
 class PrivateNetworkPathKind(StrEnum):
-    """How a spire reaches another for a private network, a `PrivateNetworkPath.kind`. AMP sends the name.
+    """How a spire reaches a peer spire for a private network, a `PrivateNetworkPath.kind`.
 
-    - `direct` sends over a tunnel between the two spires.
-    - `via_entry_node` sends through an entry node, named by `PrivateNetworkPath.viaSpireId`.
-    - `no_path` means the spire can't reach the other spire.
+    AMP sends the value as a string, eg. ``"Direct"``. ``PrivateNetworkPathKind(kind)`` turns the string into the member.
+    The reporting spire is :attr:`PrivateNetworkSpireStatus.spireId`.
+    The peer spire is :attr:`PrivateNetworkPath.peerSpireId`.
+
+    - `direct`: the reporting spire sends over a tunnel straight to the peer spire.
+    - `via_entry_node`: the reporting spire sends through an entry node, named by :attr:`PrivateNetworkPath.viaSpireId`.
+    - `no_path`: the reporting spire can't reach the peer spire.
 
     .. versionadded:: 6.0.0
     """
@@ -207,7 +213,9 @@ class PrivateNetworkPathKind(StrEnum):
 # TODO: Drop the first publication sentence once AMP stops reading `TunnelFault` while the tunnel is set up (U26a).
 # As of AMP 3.0.1 a first publication still reads `TunnelFault` "The file does not exist." for about a minute.
 class PublicationState(StrEnum):
-    """A port forward's `state`, named as the web panel names it. AMP sends the name, which each member equals.
+    """A port forward's `state`, named as the web panel names it.
+
+    AMP sends the value as a string, eg. ``"Active"``. ``PublicationState(state)`` turns the string into the member.
 
     AMP sends `tunnel_provisioning`, `active`, `disabled` and `shard_stopped`. A first publication's `state` reads
     `tunnel_fault` for about a minute, then `active`. The other members are from the web panel's code.
@@ -231,7 +239,9 @@ class PublicationState(StrEnum):
 
 
 class ShardContainerMode(StrEnum):
-    """A shard's `ShardInfraSettings.container_mode`, named as AMP names it. AMP sends the name, which each member equals.
+    """A shard's `ShardInfraSettings.container_mode`, named as AMP names it.
+
+    AMP sends the value as a string, eg. ``"Podman"``. :class:`ShardInfraSettings` turns the string into the member.
 
     - `native` runs the game straight on its spire, without a container.
     - A `native` shard's game runs as a system user AMP makes for the shard, under a systemd unit for the shard.
@@ -252,12 +262,12 @@ class ShardContainerMode(StrEnum):
 
 
 class ShardState(IntEnum):
-    """A shard's `status`, named as the web panel names it. AMP sends the number.
+    """A shard's :attr:`ShardStatus.status`, named as the web panel names it. AMP sends the number.
 
     ``GET /api/shards/{id}/state`` sends eg. 0, 3, 20, 25 and 30, and the console's markers eg. 15 and 100.
 
     - `pre_start` is also a start waiting for its gateway's route, with the `status_code` ``"agent.msg.gatewayConnecting"``.
-    - `starting` is also a restart waiting for the old run's ports, with the `status_code`
+    - `starting` is also a restart waiting for the ports the shard held before the restart, with the `status_code`
       ``"agent.msg.portReleaseWaiting"``.
 
     .. versionadded:: 6.0.0
@@ -351,7 +361,9 @@ class TaskState(IntEnum):
 
 
 class TimeFormat(StrEnum):
-    """The logged in user's `Preferences.time_format`, named as AMP names it. AMP sends the name, which each member equals.
+    """The logged in user's `Preferences.time_format`, named as AMP names it.
+
+    AMP sends the value as a string, eg. ``"Hours24"``. :class:`Preferences` turns the string into the member.
 
     - `hours_12` and `hours_24` set how the web panel writes clock times.
     - `system` follows the logged in user's language. A `time_format` of `None` reads the same way.
@@ -365,7 +377,9 @@ class TimeFormat(StrEnum):
 
 
 class UserExperienceLevel(StrEnum):
-    """The logged in user's `Preferences.amp_experience`, named as AMP names it. AMP sends the name, which each member equals.
+    """The logged in user's `Preferences.amp_experience`, named as AMP names it.
+
+    AMP sends the value as a string, eg. ``"New"``. :class:`Preferences` turns the string into the member.
 
     The web panel asks how familiar the logged in user is with AMP at their first login.
 

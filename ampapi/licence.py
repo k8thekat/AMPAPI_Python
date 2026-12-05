@@ -133,8 +133,9 @@ class LicenceModule(Base):
 
         Endpoint: ``DELETE /api/licence/{spire_id}/{grade_id}``
 
-        Anything only that edition allowed stops at once. The key can be activated again later. With no licence left,
-        :meth:`PlatformModule.get_health_status` reads ``"preview-licence"`` until one is activated again.
+        Any feature that only this licence's edition, its `gradeName`, allowed stops at once. The key can be activated
+        again later. With no licence left, :meth:`PlatformModule.get_health_status` reads ``"preview-licence"`` until one
+        is activated again.
 
         Parameters
         ----------

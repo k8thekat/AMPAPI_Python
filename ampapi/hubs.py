@@ -25,13 +25,14 @@ import contextlib
 import functools
 import json
 import logging
-import weakref
-from collections import OrderedDict
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, Union, overload
+from collections import deque
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, Self, overload
 
 from aiohttp import ClientError, WSMsgType
 
-from .errors import AMPAPIHubError, AMPAPIRequestError
+from ._enums import MigrationStatus
+from .errors import AMPAPIHubError, AMPAPILoginError, AMPAPIPanelVersionError, AMPAPIPasskeyRequiredError, AMPAPIPasswordChangeRequiredError
 from .objects import (
     AMPObject,
     ConsoleLine,
@@ -49,28 +50,37 @@ from .objects import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import AsyncIterator, Awaitable, Callable
+    from types import TracebackType
 
     from aiohttp import ClientWebSocketResponse
 
-    from ._types import ShardResponse, SpireResponse
+    from .panel import Panel
     from .session import Session
-    from .shards import Shard
-    from .spires import Spire
 
 __all__ = (
     "Hub",
     "HubConnection",
     "HubEvent",
-    "PanelHub",
-    "ShardHub",
-    "SpireHub",
+    "HubStream",
+    "ShardSocket",
+    "SpireSocket",
+    "TasksSocket",
 )
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 
-# Every SignalR JSON frame ends with this record separator, and one WebSocket message can hold several frames.
+# SignalR ends each JSON frame with this record separator. A WebSocket message can hold several frames.
 RECORD_SEPARATOR: str = "\x1e"
+# The `Migration` statuses a move ends on. AMP drops a moved shard's joins (U29a). We join the shard again then.
+MOVE_ENDED: frozenset[MigrationStatus] = frozenset((MigrationStatus.awaiting_cleanup, MigrationStatus.complete, MigrationStatus.failed))
+# The login failures that end the socket, because a reconnect can't get past them by trying again.
+LOGIN_REFUSALS: tuple[type[Exception], ...] = (
+    AMPAPILoginError,
+    AMPAPIPanelVersionError,
+    AMPAPIPasskeyRequiredError,
+    AMPAPIPasswordChangeRequiredError,
+)
 
 type HubEvent = Literal[
     "console",
@@ -90,31 +100,40 @@ type HubEvent = Literal[
 ]
 type Level = Literal["shard", "spire", "panel"]
 
-# Each event: the hub socket it comes on, and the hub levels a listener for it can sit on.
-# The names are one set at every level (Kat); the `listener` and `listen` overloads repeat them for pyright.
-EVENTS: dict[str, tuple[str, frozenset[Level]]] = {
-    "console": ("shard", frozenset(("shard", "spire", "panel"))),
-    "state": ("shard", frozenset(("shard", "spire", "panel"))),
-    "lifecycle": ("shard", frozenset(("shard", "spire", "panel"))),
-    "metrics": ("shard", frozenset(("shard", "spire", "panel"))),
-    "players": ("shard", frozenset(("shard", "spire", "panel"))),
-    "player_joined": ("shard", frozenset(("shard", "spire", "panel"))),
-    "player_left": ("shard", frozenset(("shard", "spire", "panel"))),
-    "migration": ("shard", frozenset(("shard", "spire", "panel"))),
-    "snapshot": ("shard", frozenset(("shard", "spire", "panel"))),
-    "schedule_run": ("shard", frozenset(("shard", "spire", "panel"))),
-    "spire_state": ("spire", frozenset(("spire", "panel"))),
-    "spire_presence": ("spire", frozenset(("panel",))),
-    "network_status": ("spire", frozenset(("panel",))),
-    # A shard or a spire gets the tasks that target it or a shard it subscribes; the panel gets every task.
-    "task": ("tasks", frozenset(("shard", "spire", "panel"))),
+# Each event and the objects it can be heard on. The overloads on `Hub` repeat the names for pyright.
+EVENTS: dict[str, frozenset[Level]] = {
+    "console": frozenset(("shard", "spire", "panel")),
+    "state": frozenset(("shard", "spire", "panel")),
+    "lifecycle": frozenset(("shard", "spire", "panel")),
+    "metrics": frozenset(("shard", "spire", "panel")),
+    "players": frozenset(("shard", "spire", "panel")),
+    "player_joined": frozenset(("shard", "spire", "panel")),
+    "player_left": frozenset(("shard", "spire", "panel")),
+    "migration": frozenset(("shard", "spire", "panel")),
+    "snapshot": frozenset(("shard", "spire", "panel")),
+    "schedule_run": frozenset(("shard", "spire", "panel")),
+    "spire_state": frozenset(("spire", "panel")),
+    "spire_presence": frozenset(("spire", "panel")),
+    "network_status": frozenset(("panel",)),
+    "task": frozenset(("shard", "spire", "panel")),
 }
-SHARD_EVENTS: frozenset[str] = frozenset(event for event, (socket, _levels) in EVENTS.items() if socket == "shard")
+# The hub socket each event comes on.
+EVENT_HUBS: dict[str, str] = {
+    **dict.fromkeys(EVENTS, "shard"),
+    "spire_state": "spire",
+    "spire_presence": "spire",
+    "network_status": "spire",
+    "task": "tasks",
+}
+# The shard events AMP sends only for a shard the socket has joined. `state` reaches any shard socket without a join.
+JOINED_SHARD_EVENTS: frozenset[str] = frozenset(
+    ("console", "lifecycle", "metrics", "players", "player_joined", "player_left", "migration", "snapshot", "schedule_run"),
+)
 
 # Each `/hubs/shard` target: our name for it, the argument that holds the payload, the object it becomes, and the
-# argument that holds its shard ID. `ConsoleLine` names no shard; `Lifecycle` carries it in its payload.
-SHARD_TARGETS: dict[str, tuple[str, int, type[AMPObject], Optional[int]]] = {
-    "ConsoleLine": ("console", 0, ConsoleLine, None),
+# argument that holds its shard ID. `Lifecycle` carries its shard ID in its payload.
+SHARD_TARGETS: dict[str, tuple[str, int, type[AMPObject[Any]], Optional[int]]] = {
+    "ConsoleLine": ("console", 1, ConsoleLine, 0),
     "Lifecycle": ("lifecycle", 0, LifecycleEvent, None),
     "Metrics": ("metrics", 1, ShardMetrics, 0),
     "Migration": ("migration", 1, ShardMigration, 0),
@@ -126,89 +145,82 @@ SHARD_TARGETS: dict[str, tuple[str, int, type[AMPObject], Optional[int]]] = {
     "UserRoster": ("players", 1, ShardPlayer, 0),
 }
 
-# The functions `Hub.listener` has marked, until the class they sit in is made and takes them.
-_MARKED: dict[Callable[..., Any], str] = {}
 
-
-def _auto_state_for(panel: Optional[PanelHub], auto_state: Optional[bool]) -> bool:
-    """`auto_state` as given; for `None`, the panel's, or False with no panel."""
-    if auto_state is not None:
-        return auto_state
-    return panel.auto_state if panel is not None else False
-
-
-def _subscriber_items(
-    entries: Union[Sequence[Union[ShardHub, SpireHub, str]], ShardHub, SpireHub, str],
-) -> Sequence[Union[ShardHub, SpireHub, str]]:
-    """`entries` as a list. A lone object or ID counts as a list of one, so an ID isn't split into its letters.
-
-    Raises
-    ------
-    ValueError
-        If `entries` is empty; `None`, not an empty list, means every one.
-
-    """
-    items: Sequence[Union[ShardHub, SpireHub, str]] = (entries,) if isinstance(entries, (str, ShardHub, SpireHub)) else entries
-    if not items:
-        msg = "The subscribers list is empty; leave it out, or pass None, for every one."
-        raise ValueError(msg)
-    return items
+class _LoggedOutError(ConnectionError):
+    """The socket stops because a logout landed while the socket was connecting."""
 
 
 class HubConnection:
     """One WebSocket to one of AMP's SignalR hubs, kept open until :meth:`stop` or a logout.
 
-    Each connect gets a fresh 60 second hub token from the :class:`Session`, does the JSON protocol handshake and sends
-    every join again. A dropped socket, or one with no frame for 45 seconds (the server pings every 15), is connected
-    again after 1, 2, 4, 8 and then every 8 seconds. A logout ends it instead, as does a join AMP refuses.
+    The :class:`Panel` makes and runs each hub socket, see :class:`Hub`.
+
+    - The socket connects with a hub token from the :class:`Session`.
+    - The socket sends each join the socket holds again on each connect.
+    - The socket connects again after a drop, until :meth:`stop` or a logout.
 
     .. versionadded:: 6.0.0
 
     Parameters
     ----------
-    session : :class:`Session`
-        The session whose login the hub token comes from.
+    panel : :class:`Panel`
+        The panel the socket logs in through and hands its events to.
+
+    Attributes
+    ----------
     hub : :class:`str`
         The hub, ``"shard"``, ``"spire"`` or ``"tasks"``.
     joins : list[tuple[:class:`str`, list[Any]]]
-        The joins to send on each connect, eg. ``[("JoinShard", [tenant_id, shard_id])]``.
-    on_event : Callable[[:class:`HubConnection`, :class:`str`, list[Any]], None]
-        Called with each event's target and arguments, from the read loop, so it must not block.
+        The joins this socket holds, sent again on each connect, eg. ``[("JoinShard", [tenant_id, shard_id])]``.
+    panel : :class:`Panel`
+        The panel this connection belongs to.
+    session : :class:`Session`
+        The panel's session.
 
     """
 
+    hub: ClassVar[str]
     joins: list[tuple[str, list[Any]]]
-    # The delays before each try to connect again; past the end, the last one repeats.
+    panel: Panel
+    session: Session
+    # The open WebSocket, `None` before the first connect.
+    _socket: Optional[ClientWebSocketResponse]
+    # The task reading the open socket's frames, done once the socket closes.
+    _reader: Optional[asyncio.Task[None]]
+    # The task running `_reconnect_loop`, done once the connection has ended.
+    _runner: Optional[asyncio.Task[None]]
+    # The invocations waiting for AMP's reply, by invocation ID.
+    _pending: dict[str, asyncio.Future[Any]]
+    # How many invocations we've sent, which gives the next invocation its ID.
+    _invocations: int
+    # If `stop` was called. The connection doesn't open again after it.
+    _stopping: bool
+
+    # The delays before each try to connect again. Past the end, the last one repeats.
     _reconnect_delays: ClassVar[tuple[int, ...]] = (1, 2, 4, 8, 8)
+    # A socket silent for this long has dropped. AMP pings every 15 seconds.
     _silence_limit: ClassVar[float] = 45.0
     _invoke_timeout: ClassVar[float] = 15.0
 
-    def __init__(  # noqa: D107
-        self,
-        session: Session,
-        hub: str,
-        *,
-        joins: list[tuple[str, list[Any]]],
-        on_event: Callable[[HubConnection, str, list[Any]], None],
-    ) -> None:
-        self.session: Session = session
-        self.hub: str = hub
-        self.joins: list[tuple[str, list[Any]]] = joins
-        self._on_event: Callable[[HubConnection, str, list[Any]], None] = on_event
-        self._socket: Optional[ClientWebSocketResponse] = None
-        self._reader: Optional[asyncio.Task[None]] = None
-        self._runner: Optional[asyncio.Task[None]] = None
-        self._pending: dict[str, asyncio.Future[Any]] = {}
-        self._invocations: int = 0
-        self._stopping: bool = False
+    def __init__(self, panel: Panel) -> None:  # noqa: D107
+        self.panel = panel
+        self.session = panel.session
+        self.joins = []
+        self._socket = None
+        self._reader = None
+        self._runner = None
+        self._pending = {}
+        self._invocations = 0
+        self._stopping = False
 
     def __repr__(self) -> str:  # noqa: D105
-        return f"<HubConnection hub={self.hub!r} joins={len(self.joins)} running={self.running}>"
+        return f"<{type(self).__name__} hub={self.hub!r} joins={len(self.joins)} running={self.running}>"
 
     @property
     def _ended(self) -> bool:
         """If :meth:`stop` was called or the session logged out, so the connection shouldn't open again."""
-        return self._stopping is True or self.session.logged_in is False
+        # Only `logout` sets `_logged_out`. A socket whose token ran out, or is mid login again, connects again.
+        return self._stopping is True or self.session._logged_out is True  # pyright: ignore[reportPrivateUsage]
 
     @property
     def running(self) -> bool:
@@ -231,7 +243,7 @@ class HubConnection:
         target : :class:`str`
             The method, eg. ``"JoinShard"``.
         arguments : list[Any]
-            Its arguments.
+            The method's arguments.
 
         Returns
         -------
@@ -243,7 +255,8 @@ class HubConnection:
         AMPAPIHubError
             If AMP couldn't run the call, eg. a method it doesn't have.
         ConnectionError
-            If the connection isn't open, or closes before the reply.
+            If the connection isn't open.
+            If the connection closes before the reply.
         TimeoutError
             If no reply comes within 15 seconds.
 
@@ -264,26 +277,50 @@ class HubConnection:
             self._pending.pop(invocation_id, None)
 
     async def join(self, target: str, arguments: list[Any]) -> None:
-        """Send a join now, and keep it so each reconnect sends it again.
+        """Send a join now, and keep the join for each reconnect to send again.
 
         |coro|
+
+        A join already kept is sent again and kept once, eg. a shard joined again after a move. A join AMP refuses isn't
+        kept.
+
+        Parameters
+        ----------
+        target : :class:`str`
+            The join method, eg. ``"JoinShard"``.
+        arguments : list[Any]
+            The join's arguments, eg. ``[tenant_id, shard_id]``.
 
         Raises
         ------
         AMPAPIHubError
-            If AMP refuses the join, eg. ``"shards.error.notFound"``.
+            If AMP refuses the join, eg. ``"hubs.error.shardForbidden"`` for a shard the logged in user can't view.
 
         """
-        self.joins.append((target, arguments))
+        if (target, arguments) not in self.joins:
+            self.joins.append((target, arguments))
         result: Any = await self.invoke(target=target, arguments=arguments)
         if isinstance(result, dict) and result.get("error") is not None:  # pyright: ignore[reportUnknownMemberType]
-            self.joins.remove((target, arguments))
+            # A leave that ran meanwhile can have taken the join off already
+            if (target, arguments) in self.joins:
+                self.joins.remove((target, arguments))
             raise AMPAPIHubError(hub=self.hub, target=target, error=result.get("error"))  # pyright: ignore[reportUnknownMemberType]
 
     async def leave(self, join_target: str, leave_target: str, arguments: list[Any]) -> None:
         """Forget a join and send its leave, eg. ``"JoinShard"`` and ``"LeaveShard"``.
 
         |coro|
+
+        A leave that fails is ignored, as the join is forgotten either way.
+
+        Parameters
+        ----------
+        join_target : :class:`str`
+            The join method the join was sent with, eg. ``"JoinShard"``.
+        leave_target : :class:`str`
+            The leave method, eg. ``"LeaveShard"``.
+        arguments : list[Any]
+            The arguments the join was sent with.
 
         """
         if (join_target, arguments) in self.joins:
@@ -293,21 +330,23 @@ class HubConnection:
             await self.invoke(target=leave_target, arguments=arguments)
 
     async def start(self) -> None:
-        """Connect, join, and keep the connection up in the background until :meth:`stop`.
+        """Connect, send each join, and keep the connection up in the background until :meth:`stop` or a logout.
 
         |coro|
 
         Raises
         ------
         AMPAPIHubError
-            If AMP refuses the handshake or a join, eg. ``"shards.error.notFound"``.
+            If AMP refuses the handshake.
+        AMPAPIRequestError
+            If AMP refuses the hub token.
         aiohttp.ClientError
-            If the first connect fails, eg. a 401 for the hub token.
+            If the WebSocket doesn't open.
 
         """
         self._stopping = False
         await self._connect()
-        self._runner = asyncio.create_task(self._run(), name=f"ampapi hub {self.hub}")
+        self._runner = asyncio.create_task(self._reconnect_loop(), name=f"ampapi hub {self.hub}")
 
     async def stop(self) -> None:
         """Close the connection, saying goodbye to the hub first.
@@ -329,8 +368,18 @@ class HubConnection:
         await asyncio.gather(*(task for task in (self._runner, self._reader) if task is not None), return_exceptions=True)
 
     async def _connect(self) -> None:
-        """Open the socket with a fresh hub token, do the handshake, start reading and send each join."""
+        """Open the socket with a fresh hub token, do the handshake, start reading and send each join.
+
+        A failure once the socket is open closes the socket and stops its reader, which keeps the next connect from
+        doubling the events.
+        """
+        logouts: int = self.session._logouts  # pyright: ignore[reportPrivateUsage]
         token: str = (await self.session.get_hub_token())["token"]
+        # A logout while we fetched the token means the token came from a login made after it, and we stop instead
+        if self.session._logouts != logouts:  # pyright: ignore[reportPrivateUsage]
+            msg = f"The session logged out while the {self.hub} hub connected."
+            raise _LoggedOutError(msg)
+
         # `get_hub_token` has just made sure the aiohttp session exists.
         client = self.session._session  # pyright: ignore[reportPrivateUsage]
         if client is None:
@@ -338,62 +387,115 @@ class HubConnection:
             raise ConnectionError(msg)
 
         LOGGER.debug("<%s.%s> | Connecting | Hub: %s | Joins: %s", __class__.__name__, "_connect", self.hub, len(self.joins))
-
         self._socket = await client.ws_connect(self.url, params={"access_token": token}, heartbeat=None)
-        await self._socket.send_str(json.dumps({"protocol": "json", "version": 1}) + RECORD_SEPARATOR)
+        try:
+            await self._socket.send_str(json.dumps({"protocol": "json", "version": 1}) + RECORD_SEPARATOR)
+            handshake = await self._socket.receive(timeout=self._silence_limit)
+            if handshake.type is not WSMsgType.TEXT:
+                msg = f"The {self.hub} hub closed before its handshake reply."
+                raise ConnectionError(msg)  # noqa: TRY301 # The `except` below closes the socket, then raises it on
 
-        handshake = await self._socket.receive(timeout=self._silence_limit)
-        if handshake.type is not WSMsgType.TEXT:
-            msg = f"The {self.hub} hub closed before its handshake reply."
-            raise ConnectionError(msg)
+            # The reply is `{}`, or `{error}` when AMP refuses the protocol. Other frames can follow it in the message.
+            frames: list[str] = [part for part in str(handshake.data).split(RECORD_SEPARATOR) if part]
+            first: Any = json.loads(frames[0]) if frames else {}
+            if isinstance(first, dict) and first.get("error"):  # pyright: ignore[reportUnknownMemberType]
+                raise AMPAPIHubError(hub=self.hub, target="handshake", error=first.get("error"))  # noqa: TRY301 # pyright: ignore[reportUnknownMemberType]
 
-        # The reply is `{}`, or `{error}` when AMP refuses the protocol; other frames can follow it in the message.
-        frames: list[str] = [part for part in str(handshake.data).split(RECORD_SEPARATOR) if part]
-        first: Any = json.loads(frames[0]) if frames else {}
-        if isinstance(first, dict) and first.get("error"):  # pyright: ignore[reportUnknownMemberType]
-            raise AMPAPIHubError(hub=self.hub, target="handshake", error=first.get("error"))  # pyright: ignore[reportUnknownMemberType]
+            self._reader = asyncio.create_task(self._read(socket=self._socket), name=f"ampapi hub reader {self.hub}")
+            for part in frames[1:]:
+                self._handle(frame=json.loads(part))
 
-        self._reader = asyncio.create_task(self._read(socket=self._socket), name=f"ampapi hub reader {self.hub}")
-        for part in frames[1:]:
-            self._handle(frame=json.loads(part))
+            for target, arguments in list(self.joins):
+                await self._join_again_on_connect(target=target, arguments=arguments)
 
-        for target, arguments in list(self.joins):
-            result: Any = await self.invoke(target=target, arguments=arguments)
-            if isinstance(result, dict) and result.get("error") is not None:  # pyright: ignore[reportUnknownMemberType]
-                await self._socket.close()
-                raise AMPAPIHubError(hub=self.hub, target=target, error=result.get("error"))  # pyright: ignore[reportUnknownMemberType]
+            await self._on_connect()
+        except BaseException:
+            if self._reader is not None and not self._reader.done():
+                self._reader.cancel()
+            await self._socket.close()
+            raise
 
         LOGGER.info("<%s.%s> | Connected | Hub: %s | Joins: %s", __class__.__name__, "_connect", self.hub, len(self.joins))
 
+    async def _join_again_on_connect(self, target: str, arguments: list[Any]) -> None:
+        """Send a kept join again on a new connect. A join AMP refuses now is dropped, and the panel is told."""
+        result: Any = await self.invoke(target=target, arguments=arguments)
+        # eg. a shard deleted since it was joined. The other joins on this socket carry on without it.
+        if isinstance(result, dict) and result.get("error") is not None:  # pyright: ignore[reportUnknownMemberType]
+            LOGGER.warning(
+                "<%s.%s> | AMP refused a join, so we dropped it | Hub: %s | Target: %s | Arguments: %s | Error: %s",
+                __class__.__name__,
+                "_join_again_on_connect",
+                self.hub,
+                target,
+                arguments,
+                result.get("error"),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            )
+            # A leave that ran meanwhile can have taken the join off already
+            if (target, arguments) in self.joins:
+                self.joins.remove((target, arguments))
+            error: AMPAPIHubError = AMPAPIHubError(hub=self.hub, target=target, error=result.get("error"))  # pyright: ignore[reportUnknownMemberType]
+            self.panel._join_refused(target=target, arguments=arguments, error=error)  # pyright: ignore[reportPrivateUsage]
 
-    # TODO: The docstring reads odd.
-    # TODO: What is the point of this function? It seems pointless?
-    async def _run(self) -> None:
-        """Wait for the socket to drop, then connect again, until :meth:`stop`, a logout or a refused join."""
+    async def _on_connect(self) -> None:
+        """Run once each connect has sent its joins. A subclass overrides it, eg. :class:`TasksSocket`."""
+
+    async def _reconnect_loop(self) -> None:
+        """Connect again each time the socket drops, until :meth:`stop`, a logout, or a refusal a retry can't fix.
+
+        `_read` returns when the socket drops, and this loop waits on it. Each try waits its delay from
+        `_reconnect_delays` first, and a try that connects starts the delays over. When the loop ends for any reason
+        but :meth:`stop`, the panel ends the streams and `wait_for` calls that need this socket.
+        """
         attempt: int = 0
         while self._stopping is False:
             if self._reader is not None:
                 await asyncio.gather(self._reader, return_exceptions=True)
 
             delay: int = self._reconnect_delays[min(attempt, len(self._reconnect_delays) - 1)]
+            LOGGER.info("<%s.%s> | Connecting again in %s seconds | Hub: %s", __class__.__name__, "_reconnect_loop", delay, self.hub)
             await asyncio.sleep(delay=delay)
-            # A logout closes every hub socket; that ends the connection, rather than logging in again.
+            # `stop` ends the loop quietly. A logout closes the session's hub sockets, and we don't log in again for it.
             if self._ended is True:
-                LOGGER.info("<%s.%s> | Hub closed, the session is logged out | Hub: %s", __class__.__name__, "_run", self.hub)
+                if self.session._logged_out is True:  # pyright: ignore[reportPrivateUsage]
+                    LOGGER.info(
+                        "<%s.%s> | Hub closed, the session is logged out | Hub: %s",
+                        __class__.__name__,
+                        "_reconnect_loop",
+                        self.hub,
+                    )
+                    self.panel._hub_ended(hub=self.hub, error=None)  # pyright: ignore[reportPrivateUsage]
                 break
 
             attempt += 1
             try:
                 await self._connect()
-            except AMPAPIHubError:
-                # A refused join, eg. a shard that was deleted, won't be any different next time.
-                break
-            except (ClientError, AMPAPIRequestError, ConnectionError, TimeoutError) as error:
-                LOGGER.warning(
-                    "<%s.%s> | Failed to connect again, trying in %s seconds | Hub: %s | Error: %s",
+            except _LoggedOutError:
+                LOGGER.info(
+                    "<%s.%s> | Hub closed, the session logged out meanwhile | Hub: %s",
                     __class__.__name__,
-                    "_run",
-                    self._reconnect_delays[min(attempt, len(self._reconnect_delays) - 1)], # TODO: Why not use the above "delay" value that is set?
+                    "_reconnect_loop",
+                    self.hub,
+                )
+                self.panel._hub_ended(hub=self.hub, error=None)  # pyright: ignore[reportPrivateUsage]
+                break
+            except (AMPAPIHubError, *LOGIN_REFUSALS) as error:
+                # AMP refused the handshake, a join method, or the login the hub token needs. A retry won't change that.
+                LOGGER.error(
+                    "<%s.%s> | Hub closed, AMP refused it | Hub: %s | Error: %s",
+                    __class__.__name__,
+                    "_reconnect_loop",
+                    self.hub,
+                    error,
+                )
+                self.panel._hub_ended(hub=self.hub, error=error)  # pyright: ignore[reportPrivateUsage]
+                break
+            except Exception as error:  # noqa: BLE001 # We log any other error and try again after the next delay, as the error may pass
+                LOGGER.warning(
+                    "<%s.%s> | Failed to connect again after %s seconds | Hub: %s | Error: %r",
+                    __class__.__name__,
+                    "_reconnect_loop",
+                    delay,
                     self.hub,
                     error,
                 )
@@ -401,6 +503,8 @@ class HubConnection:
                 continue
 
             attempt = 0
+            # The joins sent again are the ones kept before the drop. A `_sync` then leaves the joins no subscription wants now.
+            self.panel._in_background(coroutine=self.panel._sync())  # pyright: ignore[reportPrivateUsage]
 
     async def _read(self, socket: ClientWebSocketResponse) -> None:
         """Read frames until the socket closes, AMP says goodbye, or nothing arrives for 45 seconds."""
@@ -424,11 +528,11 @@ class HubConnection:
                 await socket.close()
 
     def _handle(self, frame: dict[str, Any]) -> bool:
-        """Act on one frame; `False` when AMP closed the connection (type 7). A ping (type 6) needs nothing."""
+        """Act on one frame, and return `False` when AMP closed the connection (type 7). A ping (type 6) is ignored."""
         kind: Any = frame.get("type")
         if kind == 1:
             try:
-                self._on_event(self, frame.get("target", ""), frame.get("arguments", []))
+                self._on_event(target=frame.get("target", ""), arguments=frame.get("arguments", []))
             except Exception:
                 LOGGER.exception("<%s.%s> | Failed to dispatch an event | Hub: %s", __class__.__name__, "_handle", self.hub)
 
@@ -445,29 +549,208 @@ class HubConnection:
             return False
         return True
 
+    def _on_event(self, target: str, arguments: list[Any]) -> None:
+        """Turn one event frame into its object and hand it to the panel. Each subclass overrides it for its hub.
+
+        The method must not block, as it runs in the read loop.
+        """
+        raise NotImplementedError
+
+
+class ShardSocket(HubConnection):
+    """The panel's socket to AMP's ``/hubs/shard`` hub, for the shard events.
+
+    The :class:`Panel` makes and runs this socket, see :class:`Hub`.
+
+    - The socket holds a `JoinShard` join for each shard whose events a listener, stream or `wait_for` needs.
+    - The socket turns each shard event into the event's object, eg. a :class:`ShardStatus` for a ``"state"`` event.
+    - The socket sends a moved shard's `JoinShard` again once the shard's move ends, as AMP drops the joins of a moved
+      shard.
+
+    .. versionadded:: 6.0.0
+    """
+
+    hub = "shard"
+
+    async def _join_again(self, shard_id: str) -> None:
+        """Send `JoinShard` again for `shard_id`, with the arguments it was joined with, if this socket holds the join."""
+        for target, arguments in [entry for entry in self.joins if entry[0] == "JoinShard" and entry[1][1] == shard_id]:
+            try:
+                await self.join(target=target, arguments=arguments)
+            except (AMPAPIHubError, ConnectionError, TimeoutError) as error:
+                LOGGER.warning(
+                    "<%s.%s> | Failed to join a moved shard again | Shard ID: %s | Error: %s",
+                    __class__.__name__,
+                    "_join_again",
+                    shard_id,
+                    error,
+                )
+
+    def _on_event(self, target: str, arguments: list[Any]) -> None:
+        """Make a shard event's object and hand it to the panel, by the shard ID it names."""
+        known: Optional[tuple[str, int, type[AMPObject[Any]], Optional[int]]] = SHARD_TARGETS.get(target)
+        if known is None or len(arguments) <= known[1]:
+            return
+        event, index, kind, shard_index = known
+        value: Any = arguments[index]
+        shard_id: Any = arguments[shard_index] if shard_index is not None else value.get("shardId")
+        if not isinstance(shard_id, str):
+            return
+
+        # `UserRoster` sends a list of players. The other events send a single object.
+        entries: list[Any] = value if isinstance(value, list) else [value]  # pyright: ignore[reportUnknownVariableType]
+        # Each console line and player takes the shard ID from the first argument, as AMP leaves the shard ID out.
+        if kind is ConsoleLine or kind is ShardPlayer:
+            entries = [{**entry, "shardId": shard_id} for entry in entries]
+        objects: list[AMPObject[Any]] = [kind(data=entry) for entry in entries]
+        data: Any = objects if isinstance(value, list) else objects[0]
+
+        if isinstance(data, ShardStatus):
+            self.panel._shard_state(state=data)  # pyright: ignore[reportPrivateUsage]
+            return
+        self.panel._shard_event(event=event, shard_id=shard_id, data=data)  # pyright: ignore[reportPrivateUsage]
+
+        # We join a moved shard again once its move ends, because AMP drops the shard's joins without a word (U29a).
+        if isinstance(data, ShardMigration) and data.status in MOVE_ENDED:
+            LOGGER.info("<%s.%s> | A shard's move ended, so we join it again | Shard ID: %s", __class__.__name__, "_on_event", shard_id)
+            self.panel._in_background(coroutine=self.panel._rejoin_moved_shard(shard_id=shard_id))  # pyright: ignore[reportPrivateUsage]
+            # The shard's `data` names its old spire until it's read again
+            self.panel._in_background(coroutine=self.panel._refresh_shard(shard_id=shard_id))  # pyright: ignore[reportPrivateUsage]
+
+
+class SpireSocket(HubConnection):
+    """The panel's socket to AMP's ``/hubs/spire`` hub, for ``"spire_state"``, ``"spire_presence"`` and ``"network_status"``.
+
+    The :class:`Panel` makes and runs this socket, see :class:`Hub`.
+
+    - The socket holds a `JoinSpire` join for each spire whose ``"spire_state"`` events a listener, stream or `wait_for`
+      needs.
+    - The socket holds a `JoinNetwork` join while a listener, stream or `wait_for` needs ``"network_status"``.
+    - ``"spire_presence"`` events reach the socket without a join.
+
+    .. versionadded:: 6.0.0
+    """
+
+    hub = "spire"
+
+    def _on_event(self, target: str, arguments: list[Any]) -> None:
+        """Hand a :class:`SpireStatus` or :class:`SpirePresence` to the panel, keyed on the spire ID the event carries.
+
+        A network change goes to the panel's listeners.
+        """
+        if target == "SpireState" and arguments:
+            self.panel._spire_state(state=SpireStatus(data=arguments[0]))  # pyright: ignore[reportPrivateUsage]
+
+        elif target == "SpirePresence" and arguments:
+            self.panel._spire_presence(presence=SpirePresence(data=arguments[0]))  # pyright: ignore[reportPrivateUsage]
+
+        # `NetworkStatus` is sent as two arguments, `(kind, json)`, the second a JSON string with PascalCase keys.
+        elif target == "NetworkStatus" and len(arguments) >= 2:
+            status: Any = json.loads(arguments[1]) if isinstance(arguments[1], str) else {}
+            fields: dict[str, Any] = status if isinstance(status, dict) else {}  # pyright: ignore[reportUnknownVariableType]
+            self.panel._emit(event="network_status", data=NetworkStatus(data={"kind": arguments[0], **fields}))  # pyright: ignore[reportPrivateUsage]
+
+
+class TasksSocket(HubConnection):
+    """The panel's socket to AMP's ``/hubs/tasks`` hub, for ``"task"``.
+
+    The :class:`Panel` makes and runs this socket, see :class:`Hub`.
+
+    - AMP sends only the tasks the logged in user started.
+    - The socket takes no joins.
+    - On each connect, the socket hands the tasks running at that moment to the ``"task"`` listeners.
+
+    .. versionadded:: 6.0.0
+    """
+
+    hub = "tasks"
+
+    async def _on_connect(self) -> None:
+        """Hand the logged in user's running tasks to the `task` listeners, as AMP sent no event for those before this connect."""
+        try:
+            tasks: list[RunningTask] = await self.panel.get_running_tasks()
+        except Exception as error:  # noqa: BLE001 # A failure is logged and the socket stays up, as the seeding is only a courtesy
+            LOGGER.warning("<%s.%s> | Failed to get the running tasks | Error: %r", __class__.__name__, "_on_connect", error)
+            return
+
+        for task in tasks:
+            self.panel._task(task=task, seeded=True)  # pyright: ignore[reportPrivateUsage]
+
+    def _on_event(self, target: str, arguments: list[Any]) -> None:
+        """Hand a task to the panel."""
+        if target == "TaskUpsert" and arguments:
+            self.panel._task(task=RunningTask(data=arguments[0]))  # pyright: ignore[reportPrivateUsage]
+
+
+class _Subscription:
+    """One listener, stream or `wait_for`: the object it's attached to, the event it wants, and where each event goes.
+
+    The panel joins what the subscriptions on it and on its shards and spires need, see :meth:`Panel._sync`.
+    """
+
+    owner: Hub
+    event: str
+
+    def __init__(self, owner: Hub, event: str) -> None:
+        self.owner = owner
+        self.event = event
+
+    def _put(self, data: Any) -> None:
+        """Take one event's data. Each subclass overrides it."""
+        raise NotImplementedError
+
+    def _close(self) -> None:
+        """Let go of anything waiting on this subscription, once the panel has dropped it. Each subclass overrides it."""
+
+    def _end(self, error: Optional[Exception]) -> bool:  # noqa: ARG002 # A subclass that reports `error` overrides it
+        """End this subscription because its socket or its join ended for good, with `error` when AMP refused something.
+
+        Returns `True` when the subscription ended and the panel drops the subscription. A listener stays, and returns `False`.
+        """
+        self._close()
+        return True
+
 
 class _Worker:
     """One listener's queue and the task that works through it, so it keeps its order and a slow one blocks nobody."""
 
-    # `metrics` comes every 3 seconds per shard, so a backlog past this drops its oldest.
+    handler: Callable[[Any], Awaitable[None]]
+    event: str
+    # The events waiting for the handler, oldest first.
+    items: deque[Any]
+    # Set when an event is queued, to wake `_work` on an empty queue.
+    ready: asyncio.Event
+    task: asyncio.Task[None]
+
+    # `metrics` comes every 3 seconds per shard, so past this many samples of one shard we drop that shard's oldest.
+    # Counted per shard like `HubStream`, so a busy shard can't push out another shard's samples
     metrics_backlog: ClassVar[int] = 8
 
     def __init__(self, handler: Callable[[Any], Awaitable[None]], event: str) -> None:
-        self.handler: Callable[[Any], Awaitable[None]] = handler
-        self.event: str = event
-        self.queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=self.metrics_backlog if event == "metrics" else 0)
-        self.task: asyncio.Task[None] = asyncio.create_task(self._work(), name=f"ampapi listener {event}")
+        self.handler = handler
+        self.event = event
+        self.items = deque()
+        self.ready = asyncio.Event()
+        self.task = asyncio.create_task(self._work(), name=f"ampapi listener {event}")
 
     def put(self, data: Any) -> None:
-        """Queue one event's object, dropping the oldest when a `metrics` backlog is full."""
-        if self.queue.full():
-            self.queue.get_nowait()
-        self.queue.put_nowait(data)
+        """Queue one event's data, dropping the shard's oldest sample when its `metrics` backlog is full."""
+        if self.event == "metrics":
+            waiting: list[Any] = [item for item in self.items if item.shard_id == data.shard_id]
+            if len(waiting) >= self.metrics_backlog:
+                self.items.remove(waiting[0])
+        self.items.append(data)
+        self.ready.set()
 
     async def _work(self) -> None:
-        """Call the handler for each queued object, in order; a handler that raises is logged and skipped."""
+        """Call the handler for each queued event's data, in order. A handler that raises is logged and skipped."""
         while True:
-            data: Any = await self.queue.get()
+            if not self.items:
+                self.ready.clear()
+                await self.ready.wait()
+                continue
+
+            data: Any = self.items.popleft()
             try:
                 await self.handler(data)
             except Exception:
@@ -480,48 +763,382 @@ class _Worker:
                 )
 
 
-class Hub:
-    """The base of the three hub levels: it holds the :class:`Session` and runs the listeners a subclass declares.
+class _Listener(_Subscription):
+    """A listener from `add_listener`: its handler gets `(owner, data)` for each event, through its own worker."""
 
-    A listener is a method marked with :meth:`listener`, called as ``(self, data)`` with the event's object, or a plain
-    function given to :meth:`listen` or :meth:`add_listener` on one object, called as ``(obj, data)``. Each one has its
-    own queue, so it keeps its order and a slow one blocks nobody; one that raises is logged and skipped.
+    handler: Callable[[Any, Any], Awaitable[None]]
+    # The worker is made on the first event, which puts the worker on the running event loop.
+    _worker: Optional[_Worker]
+
+    def __init__(self, owner: Hub, event: str, handler: Callable[[Any, Any], Awaitable[None]]) -> None:
+        super().__init__(owner=owner, event=event)
+        self.handler = handler
+        self._worker = None
+
+    def _put(self, data: Any) -> None:
+        """Queue `data` on this listener's worker."""
+        if self._worker is None or self._worker.task.done():
+            self._worker = _Worker(handler=functools.partial(self.handler, self.owner), event=self.event)
+        self._worker.put(data=data)
+
+    def _close(self) -> None:
+        """Stop the worker. Events left in the queue are dropped."""
+        if self._worker is not None:
+            self._worker.task.cancel()
+
+    def _end(self, error: Optional[Exception]) -> bool:  # noqa: ARG002 # A listener stays, whatever ended its socket
+        """Keep the listener: it hears events again once its socket opens again."""
+        return False
+
+
+class _Waiter(_Subscription):
+    """A `wait_for`: the first event that passes `check` settles `future`."""
+
+    check: Optional[Callable[[Any], bool]]
+    future: asyncio.Future[Any]
+
+    def __init__(self, owner: Hub, event: str, check: Optional[Callable[[Any], bool]]) -> None:
+        super().__init__(owner=owner, event=event)
+        self.check = check
+        self.future = asyncio.get_running_loop().create_future()
+
+    def _put(self, data: Any) -> None:
+        """Settle `future` with `data` if `check` passes it. A `check` that raises settles `future` with its error."""
+        if self.future.done():
+            return
+        try:
+            passed: bool = self.check is None or self.check(data)
+        except Exception as error:  # noqa: BLE001 # The caller's `check` can raise anything, and `wait_for` raises it on
+            self.future.set_exception(error)
+            return
+
+        if passed is True:
+            self.future.set_result(data)
+
+    def _close(self) -> None:
+        """End a `wait_for` that hasn't finished, as the panel stopped listening."""
+        self._fail(error=ConnectionError("The panel stopped listening."))
+
+    def _end(self, error: Optional[Exception]) -> bool:
+        """End a `wait_for` that hasn't finished, as the hub socket or the join it needs ended for good."""
+        self._fail(error=error if error is not None else ConnectionError("The session logged out."))
+        return True
+
+    def _fail(self, error: Exception) -> None:
+        """Settle `future` with `error`, unless it's settled already."""
+        if not self.future.done():
+            self.future.set_exception(error)
+            # Marks the error as read. Without the mark, asyncio logs an unread error for a `wait_for` nobody awaits, eg. a
+            # `wait_for` whose join AMP refused.
+            # The mark doesn't stop a `wait_for` awaiting the future from raising the error.
+            self.future.exception()
+
+
+class HubStream[T](_Subscription):
+    """An event's data as it comes, from :meth:`Hub.stream` on a :class:`Shard`, a :class:`Spire` or the :class:`Panel`.
+
+    .. code-block:: python
+
+        async with shard.stream("console", history=True) as lines:
+            async for line in lines:
+                print(line.text)
+
+    - The panel sends the stream's joins on ``async with``, or at the first step of a loop over the stream.
+    - Leaving the ``async with`` block, or :meth:`aclose`, closes the stream at once. The panel then sends the leave for
+      each join no other listener, stream or `wait_for` needs.
+    - A bare ``async for`` that ends, eg. with `break`, closes the stream only when Python finalizes the loop's iterator,
+      which can be later. Use ``async with`` to close the stream at once.
+    - :meth:`Panel.stop_listening` and a logout end the stream's loop once the stream's waiting events are read, see
+      :class:`Hub`.
+    - A hub socket AMP refuses for good, eg. a refused login, ends the stream's loop by raising AMP's refusal.
+    - With `history`, the stream gives what AMP already holds first, with no gap and no repeat before the live events,
+      see :meth:`Hub.stream`.
+    - A slow reader loses the oldest waiting events past 1,000, with a warning. A ``"metrics"`` stream keeps the newest 8
+      samples of each shard.
+
+    .. versionadded:: 6.0.0
+
+    Attributes
+    ----------
+    owner : Union[:class:`Shard`, :class:`Spire`, :class:`Panel`]
+        The :class:`Shard`, :class:`Spire` or :class:`Panel` the stream was made on.
+        - The object sets the events the stream hears, see :class:`Hub`.
+    event : :class:`HubEvent`
+        The event the stream gives.
+    history : :class:`bool`
+        `True` when the stream gives what AMP already holds before the live events, see :meth:`Hub.stream`.
+
+    """
+
+    history: bool
+    # The live events waiting to be read.
+    _items: deque[Any]
+    # Set when an event comes or the stream ends, to wake a reader waiting on an empty stream.
+    _ready: asyncio.Event
+    # What `history` fetched, given out before `_items`.
+    _history_items: list[Any]
+    # The newest history item per shard, spire or task. A live event no newer than its mark is a repeat.
+    _marks: dict[str, Any]
+    # The error the stream ends with once `_items` is read, when AMP refused its socket for good.
+    _error: Optional[Exception]
+    # If the waiting events are past the limit or not. The warning is logged once per overflow.
+    _overflowing: bool
+    _opened: bool
+    _closed: bool
+
+    # How many events wait before the oldest is dropped, and how many `metrics` samples per shard.
+    _backlog: ClassVar[int] = 1000
+    _metrics_backlog: ClassVar[int] = 8
+
+    def __init__(self, owner: Hub, event: str, *, history: bool = False) -> None:  # noqa: D107
+        super().__init__(owner=owner, event=event)
+        self.history = history
+        self._items = deque()
+        self._ready = asyncio.Event()
+        self._history_items = []
+        self._marks = {}
+        self._error = None
+        self._overflowing = False
+        self._opened = False
+        self._closed = False
+
+    def __repr__(self) -> str:  # noqa: D105
+        return f"<HubStream event={self.event!r} owner={self.owner!r} closed={self.closed}>"
+
+    async def __aenter__(self) -> Self:  # noqa: D105
+        await self._open()
+        return self
+
+    async def __aexit__(  # noqa: D105
+        self,
+        exc_type: Optional[type[BaseException]],
+        exc_value: Optional[BaseException],
+        traceback: Optional[TracebackType],
+    ) -> None:
+        # A failure to leave can't hide an error from the block, as the leave runs in the background
+        self._leave_soon()
+
+    def __aiter__(self) -> AsyncIterator[T]:  # noqa: D105
+        # A generator closes the stream when Python finalizes a loop that ended over the stream
+        return self._iterate()
+
+    async def __anext__(self) -> T:  # noqa: D105
+        await self._open()
+        return await self._next()
+
+    @property
+    def closed(self) -> bool:
+        """If the stream has closed or not. A closed stream gives no more events once the waiting events are read."""
+        return self._closed
+
+    async def aclose(self) -> None:
+        """Close the stream at once. A loop over the stream ends once the stream's waiting events are read.
+
+        |coro|
+
+        The panel sends the leave for each join no other listener, stream or `wait_for` needs.
+
+        """
+        self._leave_soon()
+
+    def _leave_soon(self) -> None:
+        """Close the stream without raising, as the leave runs in the background."""
+        if self._closed is True:
+            return
+        if self._opened is True:
+            self.owner._hub_panel()._unsubscribe_soon(subscription=self)  # pyright: ignore[reportPrivateUsage]
+        self._close()
+
+    def _put(self, data: Any) -> None:
+        """Queue one live event, dropping the oldest past the backlog, and per shard for `metrics`."""
+        if self._closed is True:
+            return
+        if self.event == "metrics":
+            waiting: list[Any] = [item for item in self._items if item.shard_id == data.shard_id]
+            if len(waiting) >= self._metrics_backlog:
+                self._items.remove(waiting[0])
+        elif len(self._items) >= self._backlog:
+            self._items.popleft()
+            if self._overflowing is False:
+                self._overflowing = True
+                LOGGER.warning(
+                    "<%s.%s> | A stream's reader fell behind, so its oldest events are dropped | Event: %s | Owner: %s",
+                    __class__.__name__,
+                    "_put",
+                    self.event,
+                    self.owner,
+                )
+        self._items.append(data)
+        self._ready.set()
+
+    def _close(self) -> None:
+        """Mark the stream closed and wake a reader waiting on it."""
+        self._closed = True
+        self._ready.set()
+
+    def _end(self, error: Optional[Exception]) -> bool:
+        """Close the stream because its socket or its join ended for good.
+
+        The loop over the stream raises `error` once the waiting events are read, or just ends with no `error`.
+        """
+        self._error = error
+        self._close()
+        return True
+
+    async def _open(self) -> None:
+        """Subscribe on the first use, then fetch the history when asked. A failure closes the stream and raises."""
+        if self._opened is True:
+            return
+        self._opened = True
+        panel: Panel = self.owner._hub_panel()  # pyright: ignore[reportPrivateUsage]
+        await panel._subscribe(subscription=self)  # pyright: ignore[reportPrivateUsage]
+        if self.history is False:
+            return
+
+        try:
+            self._history_items = await panel._history(owner=self.owner, event=self.event)  # pyright: ignore[reportPrivateUsage]
+        except BaseException:
+            self._leave_soon()
+            raise
+
+        for item in self._history_items:
+            key, order = self._order(item=item)
+            if key not in self._marks or order > self._marks[key]:
+                self._marks[key] = order
+
+    async def _next(self) -> T:
+        """The next history item, then the next live event that isn't a repeat of the history."""
+        if self._history_items:
+            return self._history_items.pop(0)
+
+        while True:
+            while not self._items:
+                if self._closed is True:
+                    if self._error is not None:
+                        raise self._error
+                    raise StopAsyncIteration
+                self._ready.clear()
+                await self._ready.wait()
+
+            item: Any = self._items.popleft()
+            if len(self._items) < self._backlog:
+                self._overflowing = False
+            if self._repeats(item=item) is False:
+                return item
+
+    async def _iterate(self) -> AsyncIterator[T]:
+        """Give each event until the stream closes, then close the stream however the loop ended."""
+        try:
+            while True:
+                try:
+                    item: T = await self.__anext__()
+                except StopAsyncIteration:
+                    return
+                yield item
+        finally:
+            self._leave_soon()
+
+    def _order(self, item: Any) -> tuple[str, Any]:
+        """What a history item or a live event is keyed by, and how new it is, for the event this stream gives."""
+        if self.event == "console":
+            return item.shard_id, item.seq
+        if self.event == "state":
+            return item.shard_id, item.revision
+        if self.event == "spire_state":
+            return item.spire_id, datetime.fromisoformat(item.last_heartbeat)
+        return item.id, datetime.fromisoformat(item.updated_at)
+
+    def _repeats(self, item: Any) -> bool:
+        """If a live event is no newer than the history gave for its shard, spire or task."""
+        if not self._marks:
+            return False
+        key, order = self._order(item=item)
+        return key in self._marks and order <= self._marks[key]
+
+
+class Hub:
+    """The base class of :class:`Panel`, :class:`Shard` and :class:`Spire` for live events: listeners, streams and `wait_for`.
+
+    .. code-block:: python
+
+        async def on_console(shard: Shard, data: ConsoleLine) -> None:
+            print(shard.display_name, data.text)
+
+
+        shard.add_listener(on_console, "console")
+        state: ShardStatus = await shard.wait_for("state", check=lambda state: state.is_running, timeout=120)
+        async with panel.stream("task", history=True) as tasks:
+            async for task in tasks:
+                print(task.name, task.progress_percent)
+
+    Three ways to hear an event: :meth:`add_listener` (or :meth:`listen`), :meth:`stream` and :meth:`wait_for`.
+    :meth:`Panel.stop_listening` ends them all.
+
+    The words the live event docs use:
+
+    - **Hub**: this class. AMP's own hubs are its SignalR endpoints, ``/hubs/shard``, ``/hubs/spire`` and ``/hubs/tasks``.
+        - The panel opens a WebSocket, a hub socket, to each of AMP's hubs that a listener, stream or `wait_for` needs.
+        - The panel closes a hub socket once the socket holds no join, and no listener, stream or `wait_for` needs an
+          event that comes without a join.
+    - **Join**: AMP's subscription of a hub socket to one shard's events (`JoinShard`), to one spire's ``"spire_state"``
+      events (`JoinSpire`), or to the ``"network_status"`` events (`JoinNetwork`).
+        - The panel sends a join when the first listener, stream or `wait_for` that needs the join is added.
+        - The panel sends the leave for each join no listener, stream or `wait_for` needs any more.
+
+    Where a listener, stream or `wait_for` is attached sets the events it hears:
+
+    - On a shard: that shard's events, and the tasks aimed at that shard.
+    - On a spire: the spire's ``"spire_state"`` and ``"spire_presence"`` events, the tasks aimed at that spire, and the
+      events of each shard on the spire.
+        - A shard made on the spire or moved onto it is heard from then on, and the panel sends any join the shard needs.
+        - A shard moved off the spire is no longer heard. The panel sends the shard's leave unless another listener,
+          stream or `wait_for` needs the join.
+    - On the panel: all shards and spires the logged in user can view, and all tasks. Only the panel hears
+      ``"network_status"``.
+        - A new shard is heard from its first ``"state"`` event, and the panel sends any join the shard needs.
+
+    - ``"state"``, ``"spire_presence"`` and ``"task"`` events come without a join.
+        - AMP sends each shard's ``"state"`` events to any shard socket.
+        - Each :class:`Shard` keeps :attr:`Shard.state` current while the shard socket is open.
+        - AMP sends ``"spire_presence"`` events to any spire socket.
+        - ``"task"`` events come on the tasks socket, which takes no joins and carries only the tasks the logged in user
+          started.
+    - Attach a listener or stream before the call that causes the events, eg. before :meth:`Shard.start`. AMP sends the
+      first events within milliseconds of its reply. An event AMP sends before the join is missed.
+    - A ``"state"`` or ``"spire_state"`` :meth:`wait_for` made after the call still works, as a :class:`ShardStatus` or
+      :class:`SpireStatus` AMP sent before the :meth:`wait_for` call counts.
+    - Console lines AMP sends while a hub socket connects again are lost. To read the missed lines, call
+      :meth:`Shard.get_console_history`, or open a new ``"console"`` stream with ``history=True``.
+    - A logout closes the hub sockets.
+        - A logout keeps the listeners. :meth:`Panel.stop_listening` removes the listeners.
+        - The listeners resume after the next login: the panel opens their hub sockets and sends their joins again. The
+          next login is :meth:`Session.login`, or the next call that logs in.
+        - A stream's loop ends once the stream's waiting events are read.
+        - A `wait_for` raises :exc:`ConnectionError`.
 
     .. versionadded:: 6.0.0
 
     Parameters
     ----------
     session : :class:`Session`
-        The session the hub sockets log in through.
+        The session the panel's hub sockets log in through.
+
+    Attributes
+    ----------
+    session : :class:`Session`
+        The session the panel's hub sockets log in through.
 
     """
 
     session: Session
-    # Which column of `EVENTS` this level is.
+    # Which objects' column of `EVENTS` this class is.
     _level: ClassVar[Level]
-    # Each event's listener method names, gathered from the class and its bases when the class is made.
-    _listeners: ClassVar[dict[str, tuple[str, ...]]] = {}
+    # The listeners, streams and `wait_for` calls attached to this object.
+    _subscriptions: list[_Subscription]
 
     def __init__(self, session: Session) -> None:  # noqa: D107
         self.session = session
-        self._workers: dict[str, _Worker] = {}
-        # The plain-function listeners added to this object, by event.
-        self._handlers: dict[str, list[Callable[[Any, Any], Awaitable[None]]]] = {}
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:  # noqa: D105
-        super().__init_subclass__(**kwargs)
-        gathered: dict[str, list[str]] = {event: list(names) for event, names in cls._listeners.items()}
-
-        for name, value in list(cls.__dict__.items()):
-            event: Optional[str] = _MARKED.pop(value, None) if callable(value) else None
-            if event is None:
-                continue
-            if cls._level not in EVENTS[event][1]:
-                msg = f"{cls.__name__}.{name} listens for {event!r}, which a {cls._level} hub doesn't get."
-                raise TypeError(msg)
-
-            gathered[event] = [*gathered.get(event, []), name]
-        cls._listeners = {event: tuple(names) for event, names in gathered.items()}
+        self._subscriptions = []
 
     @overload
     def add_listener(self, handler: Callable[[Any, ConsoleLine], Awaitable[None]], name: Literal["console"]) -> None: ...
@@ -554,24 +1171,41 @@ class Hub:
     @overload
     def add_listener(self, handler: Callable[[Any, RunningTask], Awaitable[None]], name: Literal["task"]) -> None: ...
     def add_listener(self, handler: Callable[[Any, Any], Awaitable[None]], name: HubEvent) -> None:
-        """Add a plain coroutine function as this object's listener for an event, called as ``(obj, data)``.
+        """Call a coroutine function with each of this object's events of one kind, as ``(obj, data)``.
 
-        The same as a method marked with :meth:`listener`, without a subclass, eg. for a script or a discord.py cog.
+        The listener is registered at once. The panel opens the hub socket and sends the listener's joins in the
+        background, see :class:`Hub`.
+
+        - Each listener has a separate queue, which keeps the listener's events in order.
+        - A slow handler holds up no other listener.
+        - A slow ``"metrics"`` listener keeps only the newest 8 waiting samples of each shard the listener hears.
+        - A handler that raises is logged and skipped.
+        - A ``"task"`` listener also gets the tasks running at the moment the tasks socket connects, each time the socket
+          connects.
+        - A join AMP refuses is logged as a warning, naming the shard or spire and AMP's reason, eg.
+          ``"hubs.error.shardForbidden"`` for a shard the logged in user can't view. The listener stays added.
 
         Parameters
         ----------
         handler : Callable[[Any, Any], Awaitable[None]]
-            The coroutine function; it gets this object first, then the event's object.
+            The coroutine function. It gets this object first, then the event's data.
+            - A bound method works too, eg. a discord.py cog's `self.on_console`.
         name : :class:`HubEvent`
             The event, eg. ``"console"``.
 
         Raises
         ------
         TypeError
-            If this level doesn't get the event, see `EVENTS`.
+            If this object doesn't hear the event, eg. ``"network_status"`` on a :class:`Shard`.
+        ValueError
+            If the panel holds another object for this shard or spire ID. Use the panel's object, eg. from
+            :meth:`Panel.get_shard`.
+        RuntimeError
+            If no event loop is running, eg. before `asyncio.run`. Add the listener from inside a coroutine.
 
         """
-        self._add_handler(handler=handler, name=name)
+        self._check_subscription(name=name)
+        self._hub_panel()._subscribe_soon(subscription=_Listener(owner=self, event=name, handler=handler))  # pyright: ignore[reportPrivateUsage]
 
     @overload
     def listen[F: Callable[[Any, ConsoleLine], Awaitable[None]]](self, name: Literal["console"]) -> Callable[[F], F]: ...
@@ -605,7 +1239,11 @@ class Hub:
     def listen[F: Callable[[Any, Any], Awaitable[None]]](self, name: HubEvent) -> Callable[[F], F]:
         """Add the decorated coroutine function as this object's listener, the decorator form of :meth:`add_listener`.
 
-        eg. ``@panel.listen("state")`` above ``async def on_state(panel: Panel, data: ShardStatus)``.
+        .. code-block:: python
+
+            @panel.listen("state")
+            async def on_state(panel: Panel, data: ShardStatus) -> None:
+                print(data.shard_id, data.status)
 
         Parameters
         ----------
@@ -617,901 +1255,309 @@ class Hub:
         Callable
             The decorator, which hands back the function as it was.
 
+        Raises
+        ------
+        TypeError
+            If this object doesn't hear the event, eg. ``"network_status"`` on a :class:`Shard`.
+        ValueError
+            If the panel holds another object for this shard or spire ID. Use the panel's object, eg. from
+            :meth:`Panel.get_shard`.
+        RuntimeError
+            If no event loop is running, eg. before `asyncio.run`. Add the listener from inside a coroutine.
+
         """
 
         def register(handler: F) -> F:
-            self._add_handler(handler=handler, name=name)
+            self.add_listener(handler, name)
             return handler
 
         return register
 
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, ConsoleLine], Awaitable[None]]](cls, name: Literal["console"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, ShardStatus], Awaitable[None]]](cls, name: Literal["state"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, LifecycleEvent], Awaitable[None]]](cls, name: Literal["lifecycle"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, ShardMetrics], Awaitable[None]]](cls, name: Literal["metrics"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, list[ShardPlayer]], Awaitable[None]]](cls, name: Literal["players"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, ShardPlayer], Awaitable[None]]](
-        cls,
-        name: Literal["player_joined", "player_left"],
-    ) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, ShardMigration], Awaitable[None]]](cls, name: Literal["migration"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, ShardSnapshots], Awaitable[None]]](cls, name: Literal["snapshot"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, ScheduleExecution], Awaitable[None]]](cls, name: Literal["schedule_run"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, SpireStatus], Awaitable[None]]](cls, name: Literal["spire_state"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, SpirePresence], Awaitable[None]]](cls, name: Literal["spire_presence"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, NetworkStatus], Awaitable[None]]](cls, name: Literal["network_status"]) -> Callable[[F], F]: ...
-    @overload
-    @classmethod
-    def listener[F: Callable[[Any, RunningTask], Awaitable[None]]](cls, name: Literal["task"]) -> Callable[[F], F]: ...
-    @classmethod
-    def listener[F: Callable[..., Awaitable[None]]](cls, name: HubEvent) -> Callable[[F], F]:
-        """Mark a coroutine method of a subclass as the listener for an event, eg. ``@ShardHub.listener(name="console")``.
+    def remove_listener(self, handler: Callable[[Any, Any], Awaitable[None]], name: HubEvent) -> None:
+        """Remove a listener that :meth:`add_listener` added.
 
-        The method is called as ``(self, data)``, `data` the event's object. Which events a level takes is in `EVENTS`;
-        a method for one its class doesn't take raises `TypeError` when the class is made.
+        - The listener stops at once. Events waiting in the listener's queue are dropped.
+        - In the background, the panel sends the leave for each join no other listener, stream or `wait_for` needs.
+
+        Parameters
+        ----------
+        handler : Callable[[Any, Any], Awaitable[None]]
+            The coroutine function that was added.
+            - A function equal to the added function works too, eg. a fresh `self.on_x` for a bound method.
+        name : :class:`HubEvent`
+            The event it was added for.
+
+        """
+        # Matched with `==`: each `self.on_x` makes a new bound method, equal to the one added but never the same object.
+        found: list[_Subscription] = [
+            entry for entry in self._subscriptions if isinstance(entry, _Listener) and entry.event == name and entry.handler == handler
+        ]
+        for subscription in found:
+            self._hub_panel()._unsubscribe_soon(subscription=subscription)  # pyright: ignore[reportPrivateUsage]
+
+    @overload
+    def stream(self, name: Literal["console"], *, history: bool = ...) -> HubStream[ConsoleLine]: ...
+    @overload
+    def stream(self, name: Literal["state"], *, history: bool = ...) -> HubStream[ShardStatus]: ...
+    @overload
+    def stream(self, name: Literal["lifecycle"], *, history: bool = ...) -> HubStream[LifecycleEvent]: ...
+    @overload
+    def stream(self, name: Literal["metrics"], *, history: bool = ...) -> HubStream[ShardMetrics]: ...
+    @overload
+    def stream(self, name: Literal["players"], *, history: bool = ...) -> HubStream[list[ShardPlayer]]: ...
+    @overload
+    def stream(self, name: Literal["player_joined", "player_left"], *, history: bool = ...) -> HubStream[ShardPlayer]: ...
+    @overload
+    def stream(self, name: Literal["migration"], *, history: bool = ...) -> HubStream[ShardMigration]: ...
+    @overload
+    def stream(self, name: Literal["snapshot"], *, history: bool = ...) -> HubStream[ShardSnapshots]: ...
+    @overload
+    def stream(self, name: Literal["schedule_run"], *, history: bool = ...) -> HubStream[ScheduleExecution]: ...
+    @overload
+    def stream(self, name: Literal["spire_state"], *, history: bool = ...) -> HubStream[SpireStatus]: ...
+    @overload
+    def stream(self, name: Literal["spire_presence"], *, history: bool = ...) -> HubStream[SpirePresence]: ...
+    @overload
+    def stream(self, name: Literal["network_status"], *, history: bool = ...) -> HubStream[NetworkStatus]: ...
+    @overload
+    def stream(self, name: Literal["task"], *, history: bool = ...) -> HubStream[RunningTask]: ...
+    def stream(self, name: HubEvent, *, history: bool = False) -> HubStream[Any]:
+        """Make a stream of this object's events of one kind, for an ``async for`` loop, see :class:`HubStream`.
 
         Parameters
         ----------
         name : :class:`HubEvent`
             The event, eg. ``"console"``.
+        history : :class:`bool`, optional
+            `True` for the stream to give what AMP already holds before the live events, by default False.
+            - ``"console"``: the console history of each shard the stream hears, oldest first.
+            - ``"task"``: the running tasks aimed at this shard or spire, or all running tasks for a stream on the panel.
+            - ``"state"``: the :class:`ShardStatus` of each shard the stream hears, from :meth:`Shard.get_state`.
+            - ``"spire_state"``: the :class:`SpireStatus` of each spire the stream hears, from :meth:`Spire.get_state`.
+            - Other events have nothing to give first.
 
         Returns
         -------
-        Callable
-            The decorator, which hands back the method as it was.
+        :class:`HubStream`
+            The stream, which opens on ``async with`` or at the first step of a loop over the stream.
+            - With `history` on a spire or the panel, a shard whose earlier events fail to load is skipped, with a warning.
+
+        Raises
+        ------
+        TypeError
+            If this object doesn't hear the event, eg. ``"network_status"`` on a :class:`Shard`.
+        ValueError
+            If the panel holds another object for this shard or spire ID. Use the panel's object, eg. from
+            :meth:`Panel.get_shard`.
+        AMPAPIHubError
+            If AMP refuses the join for this shard or spire. The stream raises the error as the stream opens.
 
         """
+        self._check_subscription(name=name)
+        return HubStream(owner=self, event=name, history=history)
 
-        def mark(method: F) -> F:
-            _MARKED[method] = name
-            return method
-
-        return mark
-
-    def remove_listener(self, handler: Callable[[Any, Any], Awaitable[None]], name: HubEvent) -> None:
-        """Remove a listener :meth:`add_listener` or :meth:`listen` added; anything still queued for it is dropped.
-
-        Parameters
-        ----------
-        handler : Callable[[Any, Any], Awaitable[None]]
-            The coroutine function that was added, or one equal to it, eg. a fresh `self.on_x` for a bound method.
-        name : :class:`HubEvent`
-            The event it was added for.
-
-        """
-        # `==`, not `is`: each `self.on_x` makes a new bound method, equal to the one added but never the same object.
-        # A worker is keyed by the stored handler, so it's found through that one.
-        removed: list[Callable[[Any, Any], Awaitable[None]]] = [entry for entry in self._handlers.get(name, []) if entry == handler]
-        self._handlers[name] = [entry for entry in self._handlers.get(name, []) if entry != handler]
-        for entry in removed:
-            worker: Optional[_Worker] = self._workers.pop(f"{name}:{id(entry)}", None)
-            if worker is not None:
-                worker.task.cancel()
-
-        self._listeners_changed()
-
-    def _add_handler(self, handler: Callable[[Any, Any], Awaitable[None]], name: HubEvent) -> None:
-        if self._level not in EVENTS[name][1]:
-            msg = f"A {self._level} hub doesn't get {name!r}."
-            raise TypeError(msg)
-        self._handlers[name] = [*self._handlers.get(name, []), handler]
-        self._listeners_changed()
-
-    def _listeners_changed(self) -> None:
-        """A listener was added or removed, so the sockets may need to change; each level says how."""
-
-    def _has_listener(self, events: frozenset[str]) -> bool:
-        """If this object has a listener, a marked method or an added function, for any of `events`."""
-        return any(self._listeners.get(event) or self._handlers.get(event) for event in events)
-
-    def _emit(self, event: str, data: Any) -> None:
-        """Queue `data` for each of this object's listeners for `event`."""
-        for name in self._listeners.get(event, ()):
-            self._queue(key=name, handler=getattr(self, name), event=event, data=data)
-
-        for handler in self._handlers.get(event, ()):
-            # A plain function gets this object first, as a method gets `self`. The stored handler is held in
-            # `_handlers`, so its `id` stays the same until `remove_listener` drops it.
-            self._queue(key=f"{event}:{id(handler)}", handler=functools.partial(handler, self), event=event, data=data)
-
-    def _queue(self, key: str, handler: Callable[[Any], Awaitable[None]], event: str, data: Any) -> None:
-        worker: Optional[_Worker] = self._workers.get(key)
-        if worker is None or worker.task.done():
-            worker = _Worker(handler=handler, event=event)
-            self._workers[key] = worker
-        worker.put(data=data)
-
-    async def _stop_workers(self) -> None:
-        """Stop this object's listener workers; anything still queued is dropped."""
-        for worker in self._workers.values():
-            worker.task.cancel()
-
-        await asyncio.gather(*(worker.task for worker in self._workers.values()), return_exceptions=True)
-        self._workers.clear()
-
-    async def _open_socket(
+    @overload
+    async def wait_for(
         self,
-        hub: str,
-        joins: list[tuple[str, list[Any]]],
-        on_event: Callable[[HubConnection, str, list[Any]], None],
-    ) -> Optional[HubConnection]:
-        """Open one hub socket; a failure is logged, and the next sync tries again."""
-        # A sync that began before a logout mustn't log in again to open a socket.
-        if self.session.logged_in is False:
-            return None
-        connection: HubConnection = HubConnection(session=self.session, hub=hub, joins=joins, on_event=on_event)
+        name: Literal["console"],
+        *,
+        check: Optional[Callable[[ConsoleLine], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> ConsoleLine: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["state"],
+        *,
+        check: Optional[Callable[[ShardStatus], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> ShardStatus: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["lifecycle"],
+        *,
+        check: Optional[Callable[[LifecycleEvent], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> LifecycleEvent: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["metrics"],
+        *,
+        check: Optional[Callable[[ShardMetrics], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> ShardMetrics: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["players"],
+        *,
+        check: Optional[Callable[[list[ShardPlayer]], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> list[ShardPlayer]: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["player_joined", "player_left"],
+        *,
+        check: Optional[Callable[[ShardPlayer], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> ShardPlayer: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["migration"],
+        *,
+        check: Optional[Callable[[ShardMigration], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> ShardMigration: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["snapshot"],
+        *,
+        check: Optional[Callable[[ShardSnapshots], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> ShardSnapshots: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["schedule_run"],
+        *,
+        check: Optional[Callable[[ScheduleExecution], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> ScheduleExecution: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["spire_state"],
+        *,
+        check: Optional[Callable[[SpireStatus], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> SpireStatus: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["spire_presence"],
+        *,
+        check: Optional[Callable[[SpirePresence], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> SpirePresence: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["network_status"],
+        *,
+        check: Optional[Callable[[NetworkStatus], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> NetworkStatus: ...
+    @overload
+    async def wait_for(
+        self,
+        name: Literal["task"],
+        *,
+        check: Optional[Callable[[RunningTask], bool]] = ...,
+        timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> RunningTask: ...
+    async def wait_for(
+        self,
+        name: HubEvent,
+        *,
+        check: Optional[Callable[[Any], bool]] = None,
+        timeout: Optional[float] = None,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
+    ) -> Any:
+        """Wait for the first of this object's events of one kind that passes `check`.
+
+        |coro|
+
+        eg. ``await shard.wait_for("state", check=lambda state: state.is_running, timeout=120)``.
+
+        - For ``"state"`` and ``"spire_state"``, a :class:`ShardStatus` or :class:`SpireStatus` AMP sent before this
+          call counts, whether or not a hub socket was open before the call.
+        - A shard whose :attr:`ShardStatus.status` reached :attr:`ShardState.stopped` between :meth:`Shard.stop` and
+          this call makes the `wait_for` return that :class:`ShardStatus` at once, if the :class:`ShardStatus` passes
+          `check`.
+        - Once the `wait_for` ends, the panel sends the leave for each join no other listener, stream or `wait_for` needs.
+
+        Parameters
+        ----------
+        name : :class:`HubEvent`
+            The event, eg. ``"state"``.
+        check : Union[Callable[[Any], :class:`bool`], None], optional
+            A function given each event's data, `True` for the event to wait for, by default None for the first event.
+        timeout : Union[:class:`float`, None], optional
+            The most seconds to wait, the join included, by default None to wait as long as it takes.
+
+        Returns
+        -------
+        Any
+            The event's data, eg. a :class:`ShardStatus`.
+
+        Raises
+        ------
+        TypeError
+            If this object doesn't hear the event, eg. ``"network_status"`` on a :class:`Shard`.
+        ValueError
+            If the panel holds another object for this shard or spire ID. Use the panel's object, eg. from
+            :meth:`Panel.get_shard`.
+        AMPAPIHubError
+            If AMP refuses the join for this shard or spire.
+        TimeoutError
+            If no event passes `check` within `timeout` seconds.
+        ConnectionError
+            If :meth:`Panel.stop_listening` or a logout ends the `wait_for`.
+
+        """
+        self._check_subscription(name=name)
+        waiter: _Waiter = _Waiter(owner=self, event=name, check=check)
+        panel: Panel = self._hub_panel()
         try:
-            await connection.start()
-        except (AMPAPIHubError, AMPAPIRequestError, ClientError, ConnectionError, TimeoutError) as error:
-            LOGGER.warning("<%s.%s> | Failed to open a hub socket | Hub: %s | Error: %s", __class__.__name__, "_open_socket", hub, error)
-            return None
-        return connection
-
-
-class ShardHub(Hub):
-    """The shard level: listeners for one shard's events, eg. a `Shard` subclass's.
-
-    It is its own subscriber. Its events come through the `Panel`'s shared `/hubs/shard` socket, except `console`.
-    AMP's console lines don't name their shard, so a `console` listener opens this shard's own socket and hears only
-    this shard.
-
-    .. versionadded:: 6.0.0
-
-    With `auto_state`, `state` follows the shard's state events, through the panel's shared shard socket, which is
-    opened for it if it isn't open already. A shard's state needs no join, as AMP sends it to every shard socket.
-
-    Parameters
-    ----------
-    session : :class:`Session`
-        The session the hub sockets log in through.
-    panel : Union[:class:`PanelHub`, None]
-        The panel that routes this shard's events, `None` for an object made without one.
-    auto_state : Union[:class:`bool`, None], optional
-        If `state` follows the shard's state events or not, by default None for the panel's `auto_state`, or False
-        with no panel.
-
-    Attributes
-    ----------
-    state : Union[:class:`ShardStatus`, None]
-        The shard's latest state from the hub, `None` until one comes.
-
-    """
-
-    _level = "shard"
-    id: str
-    data: ShardResponse
-
-    def __init__(self, session: Session, panel: Optional[PanelHub], *, auto_state: Optional[bool] = None) -> None:  # noqa: D107
-        super().__init__(session=session)
-        self._panel: Optional[PanelHub] = panel
-        self._console: Optional[HubConnection] = None
-        self._auto_state: bool = _auto_state_for(panel=panel, auto_state=auto_state)
-        self.state: Optional[ShardStatus] = None
-
-    # TODO: A setter, so `auto_state` can be switched after the object is made, waits for Kat (#3-47.2.8).
-    # It would schedule a socket sync with `PanelHub._sync_soon`, as a setter can't wait for one.
-    @property
-    def auto_state(self) -> bool:
-        """If `state` follows the shard's state events, as the object was made with."""
-        return self._auto_state
-
-    def _listeners_changed(self) -> None:
-        if self._panel is not None:
-            self._panel._sync_soon()  # pyright: ignore[reportPrivateUsage]
-
-    @property
-    def _shared_events(self) -> frozenset[str]:
-        """The shard events this shard takes from the shared socket: all but `console`."""
-        return SHARD_EVENTS - {"console"}
-
-    async def _sync_console(self, listening: bool) -> None:
-        """Open this shard's own socket when it has a `console` listener and the panel listens; close it otherwise."""
-        wanted: bool = listening is True and self._has_listener(events=frozenset(("console",)))
-        if wanted is True and (self._console is None or not self._console.running):
-            joins: list[tuple[str, list[Any]]] = [("JoinShard", [self.data["tenantId"], self.id])]
-            self._console = await self._open_socket(hub="shard", joins=joins, on_event=self._on_console_socket)
-
-        elif wanted is False and self._console is not None:
-            await self._console.stop()
-            self._console = None
-
-    def _on_console_socket(self, connection: HubConnection, target: str, arguments: list[Any]) -> None:  # noqa: ARG002
-        # The shared socket brings everything else, so only console lines are taken from here, and state is applied.
-        if target == "ConsoleLine" and arguments:
-            self._emit(event="console", data=ConsoleLine(data=arguments[0]))
-        # `ShardStateChanged` is sent as `(tenant_id, shard_id, state)`.
-        elif target == "ShardStateChanged" and len(arguments) > 2 and self._panel is not None:
-            self._panel._apply_state(state=ShardStatus(data=arguments[2]))  # pyright: ignore[reportPrivateUsage]
-
-
-class SpireHub(Hub):
-    """The spire level: listeners for one spire's `spire_state`, and for the shard events of the shards it subscribes.
-
-    `console` lines reach it unattributed, as AMP's don't name their shard.
-
-    .. versionadded:: 6.0.0
-
-    With `auto_state`, `state` follows the spire's state events, through the panel's shared spire socket, which joins
-    this spire for it.
-
-    Parameters
-    ----------
-    session : :class:`Session`
-        The session the hub sockets log in through.
-    panel : Union[:class:`PanelHub`, None]
-        The panel that routes this spire's events, `None` for an object made without one.
-    auto_state : Union[:class:`bool`, None], optional
-        If `state` follows the spire's state events or not, by default None for the panel's `auto_state`, or False
-        with no panel.
-
-    Attributes
-    ----------
-    state : Union[:class:`SpireStatus`, None]
-        The spire's latest state from the hub, `None` until one comes.
-
-    """
-
-    _level = "spire"
-    id: str
-    data: SpireResponse
-
-    def __init__(self, session: Session, panel: Optional[PanelHub], *, auto_state: Optional[bool] = None) -> None:  # noqa: D107
-        super().__init__(session=session)
-        self._panel: Optional[PanelHub] = panel
-        # `add_subscribers()` with no list: every shard on this spire, following new ones.
-        self._subscribe_all: bool = False
-        self._subscribed: set[str] = set()
-        self._auto_state: bool = _auto_state_for(panel=panel, auto_state=auto_state)
-        self.state: Optional[SpireStatus] = None
-
-    # TODO: A setter, so `auto_state` can be switched after the object is made, waits for Kat (#3-47.2.8).
-    # It would schedule a socket sync with `PanelHub._sync_soon`, as a setter can't wait for one.
-    @property
-    def auto_state(self) -> bool:
-        """If `state` follows the spire's state events, as the object was made with."""
-        return self._auto_state
-
-    async def add_subscribers(self, subscribers: Optional[Sequence[Union[Shard, str]]] = None) -> None:
-        """Take these shards' events into this spire's listeners.
-
-        |coro|
-
-        Parameters
-        ----------
-        subscribers : Union[Sequence[Union[:class:`Shard`, :class:`str`]], None], optional
-            The shards, as objects or IDs, mixed; a lone one is taken as a list of one. By default None, for every shard
-            on this spire, following the ones made or moved onto it later, from the panel's next list refresh.
-
-        Raises
-        ------
-        ValueError
-            If the list is empty, holds a spire, or holds an ID that isn't a shard's.
-
-        """
-        if subscribers is None:
-            self._subscribe_all = True
-        else:
-            self._subscribed.update(await self._shard_ids(subscribers=subscribers))
-        if self._panel is not None:
-            await self._panel._sync_sockets()  # pyright: ignore[reportPrivateUsage]
-
-    async def remove_subscribers(self, subscribers: Optional[Sequence[Union[Shard, str]]] = None) -> None:
-        """Stop taking these shards' events.
-
-        |coro|
-
-        Parameters
-        ----------
-        subscribers : Union[Sequence[Union[:class:`Shard`, :class:`str`]], None], optional
-            The shards, as objects or IDs, mixed; a lone one is taken as a list of one. While every shard is subscribed,
-            this turns that into the shards on this spire now, less these, and new ones aren't followed from then on.
-            By default None, for every subscriber, which also ends "every shard".
-
-        Raises
-        ------
-        ValueError
-            If the list is empty, holds a spire, or holds an ID that isn't a shard's.
-
-        """
-        if subscribers is None:
-            self._subscribe_all = False
-            self._subscribed.clear()
-        else:
-            shard_ids: set[str] = await self._shard_ids(subscribers=subscribers)
-            if self._subscribe_all is True and self._panel is not None:
-                self._subscribe_all = False
-                current_shards, _current_spires = await self._panel._current_ids(spire_id=self.id)  # pyright: ignore[reportPrivateUsage]
-                self._subscribed.update(current_shards)
-            self._subscribed.difference_update(shard_ids)
-        if self._panel is not None:
-            await self._panel._sync_sockets()  # pyright: ignore[reportPrivateUsage]
-
-    async def _shard_ids(self, subscribers: Sequence[Union[Shard, str]]) -> set[str]:
-        """The shard IDs in `subscribers`; the panel tells a shard's ID from a spire's.
-
-        Raises
-        ------
-        ValueError
-            If the list is empty, or holds a spire or a spire's ID.
-
-        """
-        items: Sequence[Union[ShardHub, SpireHub, str]] = _subscriber_items(entries=subscribers)
-        if self._panel is not None:
-            shard_ids, spire_ids = await self._panel._sort_subscribers(items=items)  # pyright: ignore[reportPrivateUsage]
-        else:
-            # With no panel there's no list to check an ID against, and no events to route either.
-            shard_ids = {item if isinstance(item, str) else item.id for item in items if not isinstance(item, SpireHub)}
-            spire_ids = {item.id for item in items if isinstance(item, SpireHub)}
-        if spire_ids:
-            msg = f"A spire subscribes shards only, not the spire {', '.join(sorted(spire_ids))}."
-            raise ValueError(msg)
-        return shard_ids
-
-    def _listeners_changed(self) -> None:
-        if self._panel is not None:
-            self._panel._sync_soon()  # pyright: ignore[reportPrivateUsage]
-
-    def _covers(self, shard_id: str, spire_id: Optional[str]) -> bool:
-        """If this spire subscribes `shard_id`, which lives on `spire_id`."""
-        return shard_id in self._subscribed or (self._subscribe_all is True and spire_id == self.id)
-
-
-class PanelHub(Hub):
-    """The panel level: the three shared hub sockets, routing, and listeners for the shards and spires it subscribes.
-
-    :meth:`start_listening` opens, as listeners need them, one `/hubs/shard` socket joined to every shard any level
-    needs, one `/hubs/spire` (the network, and each spire needed) and one `/hubs/tasks`. A shard level `console`
-    listener adds that shard's own socket. Shard events are routed by the shard ID they carry to the shard's own
-    object, to each spire that subscribes it, and to this panel if it does. A task goes to the shard or spire it
-    targets, to each spire that subscribes its shard, and to this panel.
-
-    AMP sends every shard's state to every shard socket, subscribed or not, so `state` is filtered by subscriber, and
-    the copies are dropped by `(shard_id, revision)`. `console` lines on the shared socket name no shard, so they reach
-    this panel's and the spires' `console` listeners unattributed.
-
-    A shard or spire object made with `auto_state` keeps its `state` current with no listener and no
-    :meth:`start_listening`. The shared shard socket opens for a shard, and the spire socket joins the object's spire.
-    Each state from any socket is applied once, and only if it is newer than the object's current state.
-
-    .. versionadded:: 6.0.0
-
-    Parameters
-    ----------
-    session : :class:`Session`
-        The session the hub sockets log in through.
-    auto_state : :class:`bool`, optional
-        The `auto_state` a shard or spire object gets when it's made with `None`, by default False.
-
-    """
-
-    _level = "panel"
-    # How often the shard and spire lists are fetched again, in seconds.
-    _refresh_every: ClassVar[float] = 300.0
-    # How many `(shard_id, revision)` pairs the state seen-set keeps.
-    _seen_kept: ClassVar[int] = 2048
-    _subscribers: ClassVar[set[Shard | Spire]]
-
-    def __init__(self, session: Session, *, auto_state: bool = False) -> None:  # noqa: D107
-        super().__init__(session=session)
-        self._auto_state: bool = auto_state
-        self._listening: bool = False
-        self._sync_pending: bool = False
-        # `add_subscribers()` with no list: every shard and spire, following new ones.
-        self._subscribe_all: bool = False
-        # self._subscribed_shards: set[str] = set()
-        # self._subscribed_spires: set[str] = set()
-        self._shard_records: dict[str, ShardResponse] = {}
-        self._spire_records: dict[str, SpireResponse] = {}
-        self._shard_objects: dict[str, weakref.WeakSet[ShardHub]] = {}
-        self._spire_objects: dict[str, weakref.WeakSet[SpireHub]] = {}
-        self._sockets: dict[str, HubConnection] = {}
-        self._seen_states: OrderedDict[tuple[str, int], None] = OrderedDict()
-        self._refresher: Optional[asyncio.Task[None]] = None
-        self._refresh_wanted: asyncio.Event = asyncio.Event()
-        self._sync_lock: asyncio.Lock = asyncio.Lock()
-        self._background: set[asyncio.Task[None]] = set()
-
-    # TODO: A setter, so the panel's `auto_state` can be switched after it's made, waits for Kat (#3-47.2.8).
-    # It would change only the objects made after it.
-    @property
-    def auto_state(self) -> bool:
-        """The `auto_state` a shard or spire object gets when it's made with `None`."""
-        return self._auto_state
-
-    @property
-    def listening(self) -> bool:
-        """If any hub socket is up, or waiting to connect again."""
-        sockets: list[HubConnection] = [*self._sockets.values(), *self._console_sockets()]
-        return self._listening is True and any(socket.running for socket in sockets)
-
-    def _console_sockets(self) -> list[HubConnection]:
-        """The shard objects' own console sockets."""
-        consoles: list[Optional[HubConnection]] = [shard._console for shard in self._all_shards()]  # pyright: ignore[reportPrivateUsage]
-        return [socket for socket in consoles if socket is not None]
-
-    async def add_subscribers(self, subscribers: Optional[Sequence[Union[Shard, Spire, str]]] = None) -> None:
-        """Take these shards' and spires' events into this panel's listeners; a spire's are its `spire_state`.
-
-        |coro|
-
-        Parameters
-        ----------
-        subscribers : Union[Sequence[Union[:class:`Shard`, :class:`Spire`, :class:`str`]], None], optional
-            The shards and spires, as objects or IDs, mixed; a lone one is taken as a list of one. An ID is looked up
-            in the shard list, then the spire list. By default None, for every shard and spire we can see, following
-            the ones made or joined later, from the next list refresh.
-
-        Raises
-        ------
-        ValueError
-            If the list is empty, or holds an ID that is no shard's or spire's, even once the lists are fetched again.
-
-        """
-        if subscribers is None:
-            self._subscribe_all = True
-        else:
-            # shard_ids, spire_ids = await self._sort_subscribers(items=_subscriber_items(entries=subscribers))
-            self._subscribed_shards.update(shard_ids)
-            self._subscribed_spires.update(spire_ids)
-
-        # await self._sync_sockets()
-
-    async def remove_subscribers(self, subscribers: Optional[Sequence[Union[Shard, Spire, str]]] = None) -> None:
-        """Stop taking these shards' and spires' events.
-
-        |coro|
-
-        Parameters
-        ----------
-        subscribers : Union[Sequence[Union[:class:`Shard`, :class:`Spire`, :class:`str`]], None], optional
-            The shards and spires, as objects or IDs, mixed; a lone one is taken as a list of one. While every one is
-            subscribed, this turns that into the shards and spires there are now, less these, and new ones aren't
-            followed from then on. By default None, for every subscriber, which also ends "every one".
-
-        Raises
-        ------
-        ValueError
-            If the list is empty, or holds an ID that is no shard's or spire's, even once the lists are fetched again.
-
-        """
-        if subscribers is None:
-            self._subscribe_all = False
-            self._subscribed_shards.clear()
-            self._subscribed_spires.clear()
-        else:
-            shard_ids, spire_ids = await self._sort_subscribers(items=_subscriber_items(entries=subscribers))
-            if self._subscribe_all is True:
-                self._subscribe_all = False
-                current_shards, current_spires = await self._current_ids()
-                self._subscribed_shards.update(current_shards)
-                self._subscribed_spires.update(current_spires)
-
-            self._subscribed_shards.difference_update(shard_ids)
-            self._subscribed_spires.difference_update(spire_ids)
-
-        await self._sync_sockets()
-
-    # async def _sort_subscribers(self, items: Sequence[Union[ShardHub, SpireHub, str]]) -> tuple[set[str], set[str]]:
-    #     """Split `items` into shard IDs and spire IDs; an ID is looked up in the shard list, then the spire list.
-
-    #     An ID in neither fetches the lists again, once, for a shard made or a spire joined since the last fetch.
-
-    #     Raises
-    #     ------
-    #     ValueError
-    #         If an ID is in neither list.
-
-    #     """
-    #     item_ids: list[str] = [item for item in items if isinstance(item, str)]
-    #     if any(self._kind_of(item_id=item_id) is None for item_id in item_ids):
-    #         await self._refresh_records()
-
-    #     shard_ids: set[str] = {item.id for item in items if isinstance(item, ShardHub)}
-    #     spire_ids: set[str] = {item.id for item in items if isinstance(item, SpireHub)}
-    #     for item_id in item_ids:
-    #         kind: Optional[Literal["shard", "spire"]] = self._kind_of(item_id=item_id)
-    #         if kind is None:
-    #             msg = f"No shard or spire we can see has the ID {item_id!r}."
-    #             raise ValueError(msg)
-    #         (shard_ids if kind == "shard" else spire_ids).add(item_id)
-
-    #     return shard_ids, spire_ids
-
-    # async def _current_ids(self, spire_id: Optional[str] = None) -> tuple[set[str], set[str]]:
-    #     """The shards and spires there are now, from a fresh fetch of the lists; with `spire_id`, the shards on it.
-
-    #     "Every one" turns into these when one is removed by name, so they're fetched fresh rather than taken from a list
-    #     that may be minutes old, or not fetched at all before :meth:`start_listening`.
-    #     """
-    #     await self._refresh_records()
-    #     shard_ids: set[str] = {
-    #         shard_id for shard_id, record in self._shard_records.items() if spire_id is None or record["spireId"] == spire_id
-    #     }
-    #     return shard_ids, set(self._spire_records)
-
-    def _kind_of(self, item_id: str) -> Optional[Literal["shard", "spire"]]:
-        """If `item_id` is a shard's or a spire's, from the lists and the subscribers we hold, or `None` for neither."""
-        if item_id in self._shard_records or item_id in self._subscribed_shards:
-            return "shard"
-        if item_id in self._spire_records or item_id in self._subscribed_spires:
-            return "spire"
-        return None
-
-    def _covers_shard(self, shard_id: str) -> bool:
-        return self._subscribe_all is True or shard_id in self._subscribed_shards
-
-    def _covers_spire(self, spire_id: str) -> bool:
-        return self._subscribe_all is True or spire_id in self._subscribed_spires
-
-    def _spire_of(self, shard_id: str) -> Optional[str]:
-        """The spire `shard_id` lives on, from the last shard list, or `None` for a shard not in it."""
-        record: Optional[ShardResponse] = self._shard_records.get(shard_id)
-        return record["spireId"] if record is not None else None
-
-    # async def start_listening(self) -> None:
-    #     """List the shards and spires, then open the hub sockets the listeners need.
-
-    #     |coro|
-
-    #     Endpoints: ``GET /api/shards``, ``GET /api/spires``, ``POST /api/auth/hub-token`` for each socket
-
-    #     It returns once the sockets are up; they stay up in the background until :meth:`stop_listening` or a logout.
-
-    #     """
-    #     if self._listening is True:
-    #         return
-
-    #     self._listening = True
-    #     await self._refresh_records()
-    #     await self._sync_sockets()
-    #     self._refresher = asyncio.create_task(self._refresh_loop(), name="ampapi hub refresh")
-
-    # async def stop_listening(self) -> None:
-    #     """Close every hub socket and stop every listener; anything still queued is dropped.
-
-    #     This closes the sockets `auto_state` keeps open too, until the next sync, eg. a new shard object, opens them.
-
-    #     |coro|
-
-    #     """
-    #     self._listening = False
-    #     if self._refresher is not None:
-    #         self._refresher.cancel()
-
-    #     for task in self._background:
-    #         task.cancel()
-    #     # A sync cancelled before it ran would otherwise leave the next `_sync_soon` thinking one is still coming.
-    #     self._sync_pending = False
-
-    #     await asyncio.gather(*(socket.stop() for socket in self._sockets.values()), return_exceptions=True)
-    #     self._sockets.clear()
-    #     hubs: list[Hub] = [self, *self._all_shards(), *self._all_spires()]
-    #     for shard in self._all_shards():
-    #         await shard._sync_console(listening=False)  # pyright: ignore[reportPrivateUsage]
-
-    #     await asyncio.gather(*(hub._stop_workers() for hub in hubs), return_exceptions=True)
-    #     await asyncio.gather(*(task for task in (self._refresher, *self._background) if task is not None), return_exceptions=True)
-
-    async def _list_records(self) -> tuple[list[ShardResponse], list[SpireResponse]]:
-        """The shard and spire lists, as AMP sends them; `Panel` fills this in from its REST calls."""
+            async with asyncio.timeout(timeout):
+                # Read before the `wait_for` joins: only a socket open already holds statuses worth trusting
+                holders: list[Any] = panel._status_holders(owner=self, event=name)  # pyright: ignore[reportPrivateUsage]
+                await panel._subscribe(subscription=waiter)  # pyright: ignore[reportPrivateUsage]
+                # A status AMP sent before the `wait_for` joined, eg. right after the call that caused it, counts too
+                for holder in holders:
+                    if holder.state is not None:
+                        waiter._put(data=holder.state)  # pyright: ignore[reportPrivateUsage]
+                return await waiter.future
+        finally:
+            # An event already in hand comes back even if the leave fails, as the leave runs in the background
+            panel._unsubscribe_soon(subscription=waiter)  # pyright: ignore[reportPrivateUsage]
+
+    def _hub_panel(self) -> Panel:
+        """The panel whose sockets this object's events come through. Each class says which."""
         raise NotImplementedError
 
-    # def _register_shard(self, shard: ShardHub) -> None:
-    #     """Keep a shard object so its events reach it; the panel holds it weakly, so keep your own reference."""
-    #     # A deleted shard, eg. from `get_shards(include_deleted=True)`, can't be joined until it's restored.
-    #     if shard.data.get("deleted") is True:
-    #         return
-    #     if shard.id not in self._shard_objects:
-    #         self._shard_objects[shard.id] = weakref.WeakSet()
+    def _check_subscription(self, name: str) -> None:
+        """Raise before anything joins when this object doesn't hear `name`, or isn't the panel's object for its ID."""
+        if name not in EVENTS:
+            msg = f"There is no hub event {name!r}."
+            raise TypeError(msg)
+        if self._level not in EVENTS[name]:
+            msg = f"A {self._level} doesn't hear {name!r}."
+            raise TypeError(msg)
+        if self._hub_panel()._holds_another(owner=self) is True:  # pyright: ignore[reportPrivateUsage]
+            msg = (
+                f"The panel holds another object for this {self._level}'s ID, and only that object hears its events. "
+                "Use the panel's object, eg. from `await panel.get_shard(...)`."
+            )
+            raise ValueError(msg)
 
-    #     self._shard_objects[shard.id].add(shard)
-    #     if shard.auto_state is True or (self._listening is True and shard._has_listener(events=frozenset(EVENTS))):
-    #         self._sync_soon()
+    def _wants(self, events: frozenset[str]) -> bool:
+        """If a listener, stream or `wait_for` on this object wants any of `events`."""
+        return any(subscription.event in events for subscription in self._subscriptions)
 
-    # def _register_spire(self, spire: SpireHub) -> None:
-    #     """Keep a spire object so its events reach it; the panel holds it weakly, so keep your own reference."""
-    #     if spire.id not in self._spire_objects:
-    #         self._spire_objects[spire.id] = weakref.WeakSet()
+    def _emit(self, event: str, data: Any, *, seeded: bool = False) -> None:
+        """Hand `data` to each subscription on this object that wants `event`. Seeded tasks go to listeners only."""
+        for subscription in list(self._subscriptions):
+            if subscription.event == event and (seeded is False or isinstance(subscription, _Listener)):
+                subscription._put(data=data)  # pyright: ignore[reportPrivateUsage]
 
-    #     self._spire_objects[spire.id].add(spire)
-    #     if spire.auto_state is True or (self._listening is True and spire._has_listener(events=frozenset(EVENTS))):
-    #         self._sync_soon()
+    def _close_subscriptions(self) -> None:
+        """End and drop each listener, stream and `wait_for` on this object."""
+        for subscription in self._subscriptions:
+            subscription._close()  # pyright: ignore[reportPrivateUsage]
 
-    def _all_shards(self) -> list[ShardHub]:
-        return [shard for shards in self._shard_objects.values() for shard in shards]
-
-    def _all_spires(self) -> list[SpireHub]:
-        return [spire for spires in self._spire_objects.values() for spire in spires]
-
-    # def _in_background(self, coroutine: Awaitable[None]) -> None:
-    #     """Run `coroutine` as a task we keep hold of, so it isn't collected before it ends."""
-    #     task: asyncio.Task[None] = asyncio.ensure_future(coroutine)
-    #     self._background.add(task)
-    #     task.add_done_callback(self._background.discard)
-
-    # def _listeners_changed(self) -> None:
-    #     self._sync_soon()
-
-    # def _sync_soon(self) -> None:
-    #     """Schedule one socket sync on the running loop, for code that can't wait for it, eg. `add_listener`.
-
-    #     Calls made before it runs share it. With no loop running there's no socket to change, and the next sync picks
-    #     the change up.
-    #     """
-    #     try:
-    #         asyncio.get_running_loop()
-    #     except RuntimeError:
-    #         return
-    #     if self._sync_pending is False:
-    #         self._sync_pending = True
-    #         self._in_background(coroutine=self._sync_sockets())
-
-    def _apply_state(self, state: Union[ShardStatus, SpireStatus]) -> None:
-        """Apply `state` to each object of its shard or spire that tracks its status, unless the object holds a newer status.
-
-        Every state from every socket comes through here. A shard's state goes by its `revision`, a spire's (which has
-        none) by its `last_heartbeat`, so a copy from a second socket isn't applied twice and a late one can't win.
-        """
-        if isinstance(state, ShardStatus):
-            for shard in self._shard_objects.get(state.shard_id, ()):
-                if shard.auto_state is True and (shard.state is None or state.revision > shard.state.revision):
-                    shard.state = state
-            return
-        for spire in self._spire_objects.get(state.spire_id, ()):
-            if spire.auto_state is True and (spire.state is None or state.last_heartbeat > spire.state.last_heartbeat):
-                spire.state = state
-
-    # async def _refresh_records(self) -> None:
-    #     """Fetch the shard and spire lists that joins, subscriber IDs and "every one" are worked out from."""
-    #     shards, spires = await self._list_records()
-    #     self._shard_records = {shard["id"]: shard for shard in shards}
-    #     self._spire_records = {spire["id"]: spire for spire in spires}
-
-    # async def _refresh_loop(self) -> None:
-    #     """Fetch the lists again every 5 minutes, or sooner when an event names a shard we don't know."""
-    #     while self._listening is True:
-    #         with contextlib.suppress(TimeoutError):
-    #             await asyncio.wait_for(self._refresh_wanted.wait(), timeout=self._refresh_every)
-
-    #         self._refresh_wanted.clear()
-    #         # After a logout, fetching would log in again, so we stop instead.
-    #         if self.session.logged_in is False:
-    #             return
-
-    #         try:
-    #             await self._refresh_records()
-    #             await self._sync_sockets()
-    #         except (AMPAPIRequestError, ClientError) as error:
-    #             LOGGER.warning("<%s.%s> | Failed to refresh the hub lists | Error: %s", __class__.__name__, "_refresh_loop", error)
-
-    # def _needed_shards(self) -> set[str]:
-    #     """The shards the shared `/hubs/shard` socket must join for listeners: this panel's, the spires' and each shard's."""
-    #     if self._listening is False:
-    #         return set()
-
-    #     # Only a listed shard can be joined, so "every one" covers the shards in the last list.
-    #     needed: set[str] = set()
-    #     if self._has_listener(events=SHARD_EVENTS):
-    #         needed.update(shard_id for shard_id in self._shard_records if self._covers_shard(shard_id=shard_id))
-    #     for spire in self._all_spires():
-    #         if spire._has_listener(events=SHARD_EVENTS):
-    #             needed.update(
-    #                 shard_id
-    #                 for shard_id, record in self._shard_records.items()
-    #                 if spire._covers(shard_id=shard_id, spire_id=record["spireId"])  # pyright: ignore[reportPrivateUsage]
-    #             )
-    #     for shard in self._all_shards():
-    #         if shard._has_listener(events=shard._shared_events):  # pyright: ignore[reportPrivateUsage]
-    #             needed.add(shard.id)
-    #     return {shard_id for shard_id in needed if shard_id in self._shard_records}
-
-    # def _needed_spires(self) -> Optional[set[str]]:
-    #     """The spires the `/hubs/spire` socket must join, or `None` when nothing needs that socket at all."""
-    #     panel_wide: bool = self._listening is True and self._has_listener(events=frozenset(("spire_presence", "network_status")))
-    #     needed: set[str] = {spire.id for spire in self._all_spires() if spire.auto_state is True}
-    #     if self._listening is True and self._has_listener(events=frozenset(("spire_state",))):
-    #         candidates: set[str] = self._spire_records.keys() | self._subscribed_spires
-    #         needed.update(spire_id for spire_id in candidates if self._covers_spire(spire_id=spire_id))
-    #     if self._listening is True:
-    #         needed.update(spire.id for spire in self._all_spires() if spire._has_listener(events=frozenset(("spire_state",))))
-    #     return needed if needed or panel_wide else None
-
-    # def _needs_tasks(self) -> bool:
-    #     """If any level listens for tasks, which only counts while we listen."""
-    #     hubs: list[Hub] = [self, *self._all_shards(), *self._all_spires()]
-    #     return self._listening is True and any(hub._has_listener(events=frozenset(("task",))) for hub in hubs)
-
-    # async def _sync_sockets(self) -> None:
-    #     """Open, join, leave and close the sockets to match what the listeners, subscribers and `auto_state` need now.
-
-    #     Listeners count once :meth:`start_listening` has run; an object's `auto_state` counts at any time.
-    #     """
-    #     self._sync_pending = False
-    #     # After a logout, opening a socket would log in again.
-    #     if self.session.logged_in is False:
-    #         return
-
-    #     async with self._sync_lock:
-    #         needed_shards: set[str] = self._needed_shards()
-    #         # A shard's state reaches every shard socket, so `auto_state` needs the socket open but nothing joined.
-    #         auto_shards: bool = any(shard.auto_state is True for shard in self._all_shards())
-    #         await self._sync_shard_socket(needed=needed_shards, wanted=bool(needed_shards) or auto_shards)
-    #         await self._sync_spire_socket(needed=self._needed_spires())
-    #         await self._sync_socket(key="tasks", wanted=self._needs_tasks(), on_event=self._on_tasks_socket)
-    #         for shard in self._all_shards():
-    #             # A shard that's deleted, or gone from the list, can't be joined.
-    #             await shard._sync_console(listening=self._listening is True and shard.id in self._shard_records)  # pyright: ignore[reportPrivateUsage]
-
-    # async def _sync_socket(
-    #     self,
-    #     key: str,
-    #     wanted: bool,
-    #     on_event: Callable[[HubConnection, str, list[Any]], None],
-    # ) -> Optional[HubConnection]:
-    #     """Open the `key` socket with no joins when `wanted`, and close it when not; hand back the open one."""
-    #     socket: Optional[HubConnection] = self._sockets.get(key)
-    #     if wanted is False:
-    #         if socket is not None:
-    #             await self._sockets.pop(key).stop()
-    #         return None
-
-    #     if socket is None or not socket.running:
-    #         socket = await self._open_socket(hub=key, joins=[], on_event=on_event)
-    #         if socket is None:
-    #             return None
-    #         self._sockets[key] = socket
-    #     return socket
-
-    # async def _sync_shard_socket(self, needed: set[str], wanted: bool) -> None:
-    #     socket: Optional[HubConnection] = await self._sync_socket(key="shard", wanted=wanted, on_event=self._on_shard_socket)
-    #     if socket is None:
-    #         return
-    #     # Each join's arguments are `[tenant_id, shard_id]`, so a leave sends them back as they were.
-    #     joined: dict[str, list[Any]] = {arguments[1]: arguments for _target, arguments in socket.joins}
-    #     for shard_id in sorted(joined.keys() - needed):
-    #         await socket.leave(join_target="JoinShard", leave_target="LeaveShard", arguments=joined[shard_id])
-
-    #     for shard_id in sorted(needed - joined.keys()):
-    #         try:
-    #             await socket.join(target="JoinShard", arguments=[self._shard_records[shard_id]["tenantId"], shard_id])
-    #         except (AMPAPIHubError, ConnectionError, TimeoutError) as error:
-    #             LOGGER.warning(
-    #                 "<%s.%s> | Failed to join a shard | Shard ID: %s | Error: %s",
-    #                 __class__.__name__,
-    #                 "_sync_shard_socket",
-    #                 shard_id,
-    #                 error,
-    #             )
-    #             # Usually a shard deleted since the last list; it's left out until a refresh lists it again.
-    #             self._shard_records.pop(shard_id, None)
-
-    # async def _sync_spire_socket(self, needed: Optional[set[str]]) -> None:
-    #     socket: Optional[HubConnection] = await self._sync_socket(key="spire", wanted=needed is not None, on_event=self._on_spire_socket)
-    #     if socket is None or needed is None:
-    #         return
-    #     if ("JoinNetwork", []) not in socket.joins:
-    #         await socket.join(target="JoinNetwork", arguments=[])
-
-    #     joined: set[str] = {arguments[0] for target, arguments in socket.joins if target == "JoinSpire"}
-    #     for spire_id in sorted(joined - needed):
-    #         await socket.leave(join_target="JoinSpire", leave_target="LeaveSpire", arguments=[spire_id])
-
-    #     for spire_id in sorted(needed - joined):
-    #         try:
-    #             await socket.join(target="JoinSpire", arguments=[spire_id])
-    #         except (AMPAPIHubError, ConnectionError, TimeoutError) as error:
-    #             LOGGER.warning(
-    #                 "<%s.%s> | Failed to join a spire | Spire ID: %s | Error: %s",
-    #                 __class__.__name__,
-    #                 "_sync_spire_socket",
-    #                 spire_id,
-    #                 error,
-    #             )
-
-    def _on_shard_socket(self, connection: HubConnection, target: str, arguments: list[Any]) -> None:  # noqa: ARG002
-        """Route one shared `/hubs/shard` event by the shard it names; a console line goes out unattributed."""
-        known: Optional[tuple[str, int, type[AMPObject], Optional[int]]] = SHARD_TARGETS.get(target)
-        if known is None or len(arguments) <= known[1]:
-            return
-        event, index, kind, shard_index = known
-        value: Any = arguments[index]
-        # `UserRoster` sends a list of players; every other event, one object.
-        entries: list[Any] = value if isinstance(value, list) else []  # pyright: ignore[reportUnknownVariableType]
-        payload: Any = [kind(data=entry) for entry in entries] if isinstance(value, list) else kind(data=value)
-        if event == "console":
-            if self._subscribe_all is True or self._subscribed_shards:
-                self._emit(event=event, data=payload)
-            for spire in self._all_spires():
-                if spire._subscribe_all is True or spire._subscribed:  # pyright: ignore[reportPrivateUsage]
-                    spire._emit(event=event, data=payload)
-            return
-
-        shard_id: Any = payload.shard_id if shard_index is None else arguments[shard_index]
-        if not isinstance(shard_id, str):
-            return
-        record: Optional[ShardResponse] = self._shard_records.get(shard_id)
-        if record is None:
-            # A shard made since the last list; the next refresh brings it in.
-            self._refresh_wanted.set()
-
-        # Every shard socket gets every shard's state, so a reconnect or a second socket can bring the same revision twice.
-        if isinstance(payload, ShardStatus):
-            self._apply_state(state=payload)
-            if (shard_id, payload.revision) in self._seen_states:
-                return
-            self._seen_states[(shard_id, payload.revision)] = None
-            if len(self._seen_states) > self._seen_kept:
-                self._seen_states.popitem(last=False)
-
-        for shard in self._shard_objects.get(shard_id, ()):
-            shard._emit(event=event, data=payload)
-
-        for spire in self._all_spires():
-            if spire._covers(shard_id=shard_id, spire_id=self._spire_of(shard_id=shard_id)):  # pyright: ignore[reportPrivateUsage]
-                spire._emit(event=event, data=payload)
-
-        if self._covers_shard(shard_id=shard_id):
-            self._emit(event=event, data=payload)
-
-    def _on_spire_socket(self, connection: HubConnection, target: str, arguments: list[Any]) -> None:  # noqa: ARG002
-        """Route a spire's state by its spire ID; presence and network status are panel-wide."""
-        if target == "SpireState" and arguments:
-            state: SpireStatus = SpireStatus(data=arguments[0])
-            self._apply_state(state=state)
-            for spire in self._spire_objects.get(state.spire_id, ()):
-                spire._emit(event="spire_state", data=state)
-
-            if self._covers_spire(spire_id=state.spire_id):
-                self._emit(event="spire_state", data=state)
-
-        elif target == "SpirePresence" and arguments:
-            self._emit(event="spire_presence", data=SpirePresence(data=arguments[0]))
-
-        # `NetworkStatus` is sent as two arguments, `(kind, json)`, the second a JSON string with PascalCase keys.
-        elif target == "NetworkStatus" and len(arguments) >= 2:
-            status: Any = json.loads(arguments[1]) if isinstance(arguments[1], str) else {}
-            fields: dict[str, Any] = status if isinstance(status, dict) else {}  # pyright: ignore[reportUnknownVariableType]
-            self._emit(event="network_status", data=NetworkStatus(data={"kind": arguments[0], **fields}))
-
-    def _on_tasks_socket(self, connection: HubConnection, target: str, arguments: list[Any]) -> None:  # noqa: ARG002
-        if target != "TaskUpsert" or not arguments:
-            return
-        task: RunningTask = RunningTask(data=arguments[0])
-        if task.target_type == "Shard" and task.target_id not in self._shard_records:
-            self._refresh_wanted.set()
-
-        # A shard gets its own tasks, a spire its own and those of the shards it subscribes, the panel every one.
-        if task.target_type == "Shard":
-            for shard in self._shard_objects.get(task.target_id, ()):
-                shard._emit(event="task", data=task)
-            for spire in self._all_spires():
-                if spire._covers(shard_id=task.target_id, spire_id=self._spire_of(shard_id=task.target_id)):  # pyright: ignore[reportPrivateUsage]
-                    spire._emit(event="task", data=task)
-        elif task.target_type == "Spire":
-            for spire in self._spire_objects.get(task.target_id, ()):
-                spire._emit(event="task", data=task)
-        self._emit(event="task", data=task)
+        self._subscriptions.clear()

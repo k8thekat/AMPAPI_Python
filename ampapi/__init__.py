@@ -63,8 +63,7 @@ from .credentials import *
 from .enrollments import *
 from .errors import *
 from .https import *
-
-# from .hubs import *
+from .hubs import *
 from .licence import *
 from .networking import *
 from .objects import *
@@ -89,7 +88,7 @@ __all__ += credentials.__all__
 __all__ += enrollments.__all__
 __all__ += errors.__all__
 __all__ += https.__all__
-# __all__ += hubs.__all__
+__all__ += hubs.__all__
 __all__ += licence.__all__
 __all__ += networking.__all__
 __all__ += objects.__all__

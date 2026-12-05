@@ -62,9 +62,11 @@ class NetworkModule(Base):
 
         Endpoint: ``POST /api/networking/private-networks/{network_id}/members``
 
-        The shard takes the lowest free address in the network, and keeps that address wherever it runs. A running shard
-        joins the network at its next start, eg. :meth:`ShardModule.restart_shard`. Until then the member's
-        `PrivateNetworkMember.restartToApply` reads `True`.
+        - The shard takes the lowest free address in the network.
+        - The shard keeps that address on any spire, eg. after a move to another spire.
+        - A running shard joins the network only when it next starts, with :meth:`ShardModule.start_shard` after a stop
+          or with :meth:`ShardModule.restart_shard`.
+        - Until that start, the member's :attr:`PrivateNetworkMember.restartToApply` reads `True`.
 
         Parameters
         ----------
@@ -118,8 +120,10 @@ class NetworkModule(Base):
               the front spire's address.
             - A new gateway also reads `GatewayState.fault` while its tunnel connects.
             - A start or restart of the shard with the gateway in place waits for the route. Meanwhile the shard's
-              `ShardStatus.status` reads `ShardState.pre_start` and its `ShardStatus.status_code` reads
+              :attr:`ShardStatus.status` reads :attr:`ShardState.pre_start` and its :attr:`ShardStatus.status_code` reads
               ``"agent.msg.gatewayConnecting"``. The shard then runs with the gateway `GatewayState.active`.
+            - :meth:`preflight_gateway` doesn't check for the refusals listed under Raises. A preflight with no
+              conflicts doesn't mean this call accepts the gateway.
 
         Parameters
         ----------
@@ -139,8 +143,7 @@ class NetworkModule(Base):
         AMPAPIRequestError
             **400** - If the front spire doesn't exist or has no public host `networking.error.frontNotRoutable`.\n
             **400** - If the shard already runs on the front spire `networking.error.gatewaySameSpire`.\n
-            **409** - If the shard already has a gateway. A shard has one gateway at most.\n
-            :meth:`preflight_gateway` doesn't check for any of these errors.
+            **409** - If the shard already has a gateway. A shard has one gateway at most.
 
         """
         data: GatewayRequest = {"shardId": shard_id, "frontSpireId": front_spire_id}
@@ -211,9 +214,11 @@ class NetworkModule(Base):
         ----------
         front_spire_id : :class:`str`
             The front spire's ID.
-            - The shard's own spire works as it is.
-            - Another spire needs a public host, either its ``"spire.publicHost"`` setting
-              (see :meth:`SpireModule.set_spire_settings`) or `front_public_host`.
+            - The shard's own spire can front the publication without a public host.
+            - Another spire needs a public host. AMP uses the spire's ``"spire.publicHost"`` setting when it's set,
+              see :meth:`SpireModule.set_spire_settings`.
+            - For another spire without that setting, AMP saves `front_public_host` as the setting.
+            - For another spire with neither, AMP refuses the publication with ``networking.error.frontNoPublicHost``.
         public_port : :class:`int`
             The port players connect to, 1 to 65535. A front spire forwards each port once, and ``"Both"`` counts as
             TCP and UDP.
@@ -290,7 +295,8 @@ class NetworkModule(Base):
 
         Endpoint: ``DELETE /api/networking/private-networks/{network_id}``
 
-        A running member stays on the network until its next start.
+        A member that's running stays on the network until it next starts. Restart each running member with
+        :meth:`ShardModule.restart_shard` to take it off the network.
 
         Parameters
         ----------
@@ -332,8 +338,8 @@ class NetworkModule(Base):
 
         Endpoint: ``GET /api/networking/firewall``
 
-        It is the panel's own spire's firewall, as AMP's system agent last applied it. Another spire's firewall can't be
-        read.
+        The rules are the firewall of the spire the panel runs on, as AMP's system agent last applied them. Another
+        spire's firewall can't be read.
 
         Returns
         -------
@@ -473,7 +479,8 @@ class NetworkModule(Base):
 
         Endpoint: ``DELETE /api/networking/private-networks/{network_id}/members/{shard_id}``
 
-        AMP frees the shard's address. A running shard leaves the network at its next start.
+        AMP frees the shard's address. A running shard stays on the network until it next starts, so restart the shard
+        with :meth:`ShardModule.restart_shard` to take it off the network.
 
         Parameters
         ----------

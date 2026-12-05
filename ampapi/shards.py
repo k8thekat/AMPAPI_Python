@@ -27,8 +27,7 @@ from typing import TYPE_CHECKING, Any, Optional, Self
 from ._enums import CloneContent, SnapshotContent, SnapshotKind
 from .base import Base
 from .errors import AMPAPIRequestError, AMPAPIUploadError
-
-# from .hubs import PanelHub, ShardHub
+from .hubs import Hub
 from .objects import (
     ConsoleHistory,
     ScheduleExecution,
@@ -115,8 +114,7 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 UPLOAD_CHUNK_SIZE: int = 8 * 1024 * 1024
 
 
-# class Shard(ShardHub):
-class Shard:
+class Shard(Hub):
     """A shard, AMP 3's name for an Instance, with the calls that act on it.
 
     The panel makes these shard objects, of its `shard_class`, from :meth:`Panel.get_shards`, :meth:`Panel.get_shard`,
@@ -131,6 +129,9 @@ class Shard:
     A shard :meth:`Panel.create_shard` made also keeps the rest of that reply, read through :attr:`infra_settings`,
     :attr:`app_config`, :attr:`port_assignments`, :attr:`port_outcomes` and :attr:`over_licence_limit`. They are
     `None` on any other shard, and nothing can set them after the object is made.
+
+    A shard object carries the shard's live events, see :class:`Hub`. Only the panel's own object for each shard ID
+    hears the events. Use the objects the panel hands out.
 
     .. versionadded:: 6.0.0
 
@@ -154,36 +155,36 @@ class Shard:
         - The panel brings `data` up to date each time the panel hands this object out again.
     session : :class:`Session`
         The panel's session.
+    state : Union[:class:`ShardStatus`, None]
+        The latest :class:`ShardStatus` from a ``"state"`` event, `None` until the first ``"state"`` event for the shard
+        comes.
+        - The panel updates `state` with each ``"state"`` event while the panel's shard socket is open, ie. while a
+          listener, stream or `wait_for` on any object hears ``"state"`` or another shard event.
+        - Once the shard socket closes, `state` keeps the last :class:`ShardStatus` the panel received, which is no
+          longer current.
+        - :meth:`get_state` reads a current :class:`ShardStatus` from AMP, and leaves `state` as it is.
 
     """
 
-    # A subclass can declare listeners, eg. ``@ShardHub.listener(name="console")``; see :class:`ShardHub`. Made by hand,
-    # eg. ``MyShard(module=panel, data=record)``, it listens once the panel does, as long as you keep a reference to it.
-    # auto_state : Union[:class:`bool`, None], optional
-    #     If `state` follows the shard's state events from the hub or not; read back with the property. By default None
-    #     for the panel's `auto_state` (False unless the panel was made with True), or False with no panel.
-
+    _level = "shard"
     data: ShardResponse
     display_name: str
     id: str
     session: Session
+    state: Optional[ShardStatus]
     # _module: ShardModule
     _module: Panel
     # The whole `create_shard` reply, or None for a shard that didn't come from it. Only the properties read it.
     _created: Optional[ShardCreatedResponse]
 
-    # def __init__(self, module: ShardModule, data: ShardResponse, *, auto_state: Optional[bool] = None) -> None:
     def __init__(self, module: Panel, data: ShardResponse, *, created: Optional[ShardCreatedResponse] = None) -> None:  # noqa: D107
-        # super().__init__(session=module.session, panel=module if isinstance(module, PanelHub) else None, auto_state=auto_state)
-        self.session = module.session
+        super().__init__(session=module.session)
         self._module = module
         self.data = data
         self.id = data["id"]
         self.display_name = data["displayName"]
+        self.state = None
         self._created = created
-
-        # if self._panel is not None:
-        #     self._panel._register_shard(shard=self)
 
     @property
     def app_config(self) -> Optional[ShardAppConfig]:
@@ -249,6 +250,9 @@ class Shard:
         """
         self.data = data
         self.display_name = data["displayName"]
+
+    def _hub_panel(self) -> Panel:
+        return self._module
 
     async def abort_update(self) -> None:
         """Abort this shard's running update, see :meth:`ShardModule.abort_shard_update`.
@@ -747,7 +751,7 @@ class Shard:
         return await self._module.get_shard_snapshots(shard_id=self.id)
 
     async def get_state(self) -> ShardStatus:
-        """Get this shard's live state, see :meth:`ShardModule.get_shard_state`.
+        """Get this shard's current :class:`ShardStatus`, see :meth:`ShardModule.get_shard_state`.
 
         |coro|
 
@@ -1212,8 +1216,8 @@ class ShardModule(Base):
         AMP stops the update's tools, killing them after a short grace period, and the update's task ends as failed.
         AMP answers before the update has stopped, so follow the abort with :meth:`get_shard_state`.
 
-        - Within a few seconds the shard's `ShardStatus.status` reads `ShardState.stopped`, and its
-          `ShardStatus.status_code` reads ``"agent.msg.updateAborted"``.
+        - Within a few seconds the shard's :attr:`ShardStatus.status` reads :attr:`ShardState.stopped`, and its
+          :attr:`ShardStatus.status_code` reads ``"agent.msg.updateAborted"``.
         - A shard with no update running is answered 202 too, with no error.
         - A short update can finish before the abort reaches it.
 
@@ -1240,8 +1244,8 @@ class ShardModule(Base):
         Endpoint: ``POST /api/shards/{shard_id}/eula/accept``
 
         - AMP records the acceptance in the game's own settings, eg. Minecraft's ``eula.txt``, and in the audit log.
-        - A shard held waiting on its licence (see :meth:`decline_shard_eula`) has its `ShardStatus.status` set back to
-          `ShardState.stopped`. Accepting doesn't start the shard, so call :meth:`start_shard` after.
+        - A shard held waiting on its licence (see :meth:`decline_shard_eula`) has its :attr:`ShardStatus.status` set back
+          to :attr:`ShardState.stopped`. Accepting doesn't start the shard, so call :meth:`start_shard` after.
         - For a game with no licence, the call changes nothing, from AMP's docs and not seen live.
 
         Parameters
@@ -1260,10 +1264,10 @@ class ShardModule(Base):
         Endpoint: ``POST /api/shards/{shard_id}/eula/decline``
 
         A start no person was waiting on, eg. a scheduled start or a start on boot, holds a shard whose licence isn't
-        accepted. A restart of the stopped shard holds it too. While the shard is held, its `ShardStatus.status` reads
-        `ShardState.awaiting_user_action` and its `ShardStatus.awaits_licence` is `True`.
+        accepted. A restart of the stopped shard holds it too. While the shard is held, its :attr:`ShardStatus.status`
+        reads :attr:`ShardState.awaiting_user_action` and its :attr:`ShardStatus.awaits_licence` is `True`.
 
-        - Declining sets the shard's `ShardStatus.status` back to `ShardState.stopped`. Nothing is accepted.
+        - Declining sets the shard's :attr:`ShardStatus.status` back to :attr:`ShardState.stopped`. Nothing is accepted.
         - The next start asks for the licence again.
         - A shard that isn't waiting on its licence is left as it is, with no error.
 
@@ -1522,7 +1526,8 @@ class ShardModule(Base):
         trigger : :class:`ScheduleTrigger`
             When it runs, eg. ``{"type": "interval", "interval": "01:00:00"}``.
         steps : list[:class:`ScheduleStep`]
-            What it does, in order. An empty list is allowed. See :meth:`get_shard_schedule_catalog` for the tasks.
+            The steps the schedule runs, in order. An empty list is allowed.
+            - :meth:`get_shard_schedule_catalog` lists the tasks a step can run.
         description : Union[:class:`str`, None], optional
             A description, by default None. AMP trims it.
         run_timeout : Union[:class:`str`, None], optional
@@ -1983,7 +1988,9 @@ class ShardModule(Base):
             path=f"/api/shards/{shard_id}/console/history",
             parameters=parameters,
         )
-        return ConsoleHistory(data=result)
+        # AMP's history lines don't carry their shard ID. Each line gets the ID added, as a hub's console line does
+        lines: list[dict[str, Any]] = [{**line, "shardId": shard_id} for line in result.get("lines", [])]
+        return ConsoleHistory(data={**result, "lines": lines})
 
     async def get_shard_credential(self, shard_id: str) -> ShardCredentialResponse:
         """Get the stored secret a shard uses, eg. a Steam login, and the ones it could use.
@@ -2012,10 +2019,11 @@ class ShardModule(Base):
 
         Endpoint: ``GET /api/shards/{shard_id}/disk``
 
-        AMP only answers it for a shard with a disk limit, its `ShardInfraSettings.disk_limit_mb`. Any other shard gets
-        a 204, running or stopped and even after :meth:`SpireModule.rescan_spire_usage`. The figures are the spire's
-        last disk scan, because the call doesn't measure the disk. An exceeded limit doesn't list the shard in
-        :meth:`Panel.get_shards_awaiting_action`. AMP stops the shard at the first disk scan that finds it over the limit.
+        This call returns `None` for a shard with no disk limit, `ShardInfraSettings.disk_limit_mb` 0. The call returns
+        `None` for that shard whether the shard runs or not, even after :meth:`SpireModule.rescan_spire_usage`. The
+        figures are the spire's last disk scan, because the call doesn't measure the disk. An exceeded limit doesn't
+        list the shard in :meth:`Panel.get_shards_awaiting_action`. AMP stops the shard at the first disk scan that
+        finds it over the limit.
 
         Parameters
         ----------
@@ -2515,7 +2523,8 @@ class ShardModule(Base):
 
         Endpoint: ``GET /api/shards/{shard_id}/settings/{field_name}/candidates``
 
-        Only a setting with a `valueSourceId` has them. An enum setting lists its values in `enumValues` instead.
+        Only a setting with a `valueSourceId` has candidate values. For a setting without a `valueSourceId`, the call
+        raises a 404 with `shards.error.noValueSource`. An enum setting lists its values in `enumValues` instead.
 
         Parameters
         ----------
@@ -2535,7 +2544,9 @@ class ShardModule(Base):
         Raises
         ------
         AMPAPIRequestError
-            **404** - If the setting has no list `shards.error.noValueSource`.
+            **404** - If the setting has no `valueSourceId` `shards.error.noValueSource`.\n
+            **404** - If the shard has no setting with that `field_name` `shards.error.noValueSource`. AMP sends the same
+            code for both.
 
         """
         return await self._request(
@@ -2650,11 +2661,13 @@ class ShardModule(Base):
         return ShardSnapshots(data=result)
 
     async def get_shard_state(self, shard_id: str) -> ShardStatus:
-        """Get a shard's live state.
+        """Get a shard's current :class:`ShardStatus`.
 
         |coro|
 
         Endpoint: ``GET /api/shards/{shard_id}/state``
+
+        The call leaves :attr:`Shard.state` as it is.
 
         Parameters
         ----------
@@ -2664,8 +2677,8 @@ class ShardModule(Base):
         Returns
         -------
         :class:`ShardStatus`
-            The state, its `status` a :class:`ShardState`. A shard that has never reported gets an empty default state,
-            not a 404.
+            The shard's :class:`ShardStatus`, with :attr:`ShardStatus.status` holding a :class:`ShardState`.
+            - A shard that has never reported gets a :class:`ShardStatus` of empty defaults, without an error.
 
         """
         result: dict[str, Any] = await self._request(method="GET", path=f"/api/shards/{shard_id}/state")
@@ -2686,12 +2699,13 @@ class ShardModule(Base):
         Returns
         -------
         list[:class:`ShardPlayer`]
-            The players online, the same objects the shard hub's `players` event carries. Empty while stopped, or when
+            The players online, the same objects a ``"players"`` event carries. Empty while stopped, or when
             the template doesn't track players.
 
         """
         result: list[dict[str, Any]] = await self._request(method="GET", path=f"/api/shards/{shard_id}/users")
-        return [ShardPlayer(data=entry) for entry in result]
+        # AMP's players don't carry their shard ID. Each player gets the ID added, as a hub's player does
+        return [ShardPlayer(data={**entry, "shardId": shard_id}) for entry in result]
 
     async def import_shard_config(self, shard_id: str, path: str, *, content: Optional[str] = None) -> ShardConfigImportResponse:
         """Read a shard's settings back from one of its config files.
@@ -2727,8 +2741,8 @@ class ShardModule(Base):
         It's for a game that ignores :meth:`stop_shard`. AMP answers before the game is killed, so follow the kill with
         :meth:`get_shard_state`.
 
-        - Within a few seconds the shard's `ShardStatus.status` reads `ShardState.stopped`, and its
-          `ShardStatus.status_code` reads ``"shards.msg.forciblyKilled"``.
+        - Within a few seconds the shard's :attr:`ShardStatus.status` reads :attr:`ShardState.stopped`, and its
+          :attr:`ShardStatus.status_code` reads ``"shards.msg.forciblyKilled"``.
         - The shard's console reads "The application was forcibly killed by user request."
         - A stopped shard is answered 202 too, with no error.
 
@@ -2903,16 +2917,20 @@ class ShardModule(Base):
 
         AMP answers before the game is back, so follow the restart with :meth:`get_shard_state`.
 
-        - A container shard's game restarts inside the container. The spire stops the shard and launches it again
-          instead when the shard's private networks, gateway or container mode changed since the run started. The
-          restart then applies the change.
-        - The spire launches the shard again too when the shard's agent is older than the agent version the spire
-          launches now, see :meth:`get_shard_agent`. The restart then brings the newer agent.
-        - The restart waits for the ports the game's old run held to be free before it starts the game again.
-        - While it waits, the shard's `ShardStatus.status` reads `ShardState.starting`, and its
-          `ShardStatus.status_code` reads ``"agent.msg.portReleaseWaiting"``.
+        A restart takes one of two forms:
+
+        - A game restart: the game stops and starts again, inside the container for a container shard.
+        - A relaunch: the spire stops the whole shard, the shard's agent and any container included, and launches the
+          shard again.
+            - The spire relaunches the shard when the shard's private networks, gateway or container mode changed since
+              the shard last started. The relaunch applies the change.
+            - The spire relaunches the shard when the shard's agent is older than the agent version the spire launches
+              now, see :meth:`get_shard_agent`. The relaunch brings the newer agent.
+        - Either form waits for the ports the game held before the restart to be free before it starts the game again.
+        - While the restart waits, the shard's :attr:`ShardStatus.status` reads :attr:`ShardState.starting`, and its
+          :attr:`ShardStatus.status_code` reads ``"agent.msg.portReleaseWaiting"``.
         - AMP refuses a restart of a stopped shard whose licence isn't accepted. AMP then holds the shard waiting on the
-          licence, see :meth:`decline_shard_eula`.
+          licence, with :attr:`ShardStatus.awaits_licence` `True`, see :meth:`decline_shard_eula`.
 
         Parameters
         ----------
@@ -2925,7 +2943,8 @@ class ShardModule(Base):
             **409** - If the shard is stopped and its game's licence isn't accepted `shards.error.eulaRequired`. See
             :meth:`accept_shard_eula`.\n
             **409** - If the shard is stopped and a setting the game needs is empty
-            `shards.error.settingRequiredBeforeStart`. The shard stays stopped.
+            `shards.error.settingRequiredBeforeStart`. AMP doesn't hold the shard. The shard's
+            :attr:`ShardStatus.status` stays :attr:`ShardState.stopped`.
 
         """
         await self._request(method="POST", path=f"/api/shards/{shard_id}/restart")
@@ -2970,7 +2989,8 @@ class ShardModule(Base):
         Returns
         -------
         :class:`Snapshot`
-            The snapshot being restored. Follow the restore with :meth:`get_shard_snapshots`.
+            The snapshot being restored.
+            - The restore has finished once :meth:`get_shard_snapshots` reads `ShardSnapshots.restoring_id` as `None`.
 
         Raises
         ------
@@ -3309,8 +3329,8 @@ class ShardModule(Base):
 
         AMP rewrites the game's config files to match.
 
-        Once each required setting has a value, a shard held waiting on them (`ShardStatus.awaits_settings`) has its
-        `ShardStatus.status` changed to `ShardState.stopped`. Giving the values doesn't start the shard.
+        Once each required setting has a value, a shard held waiting on them (:attr:`ShardStatus.awaits_settings`) has its
+        :attr:`ShardStatus.status` changed to :attr:`ShardState.stopped`. Giving the values doesn't start the shard.
 
         Parameters
         ----------
@@ -3374,8 +3394,6 @@ class ShardModule(Base):
 
         return await self._request(method="PUT", path=f"/api/shards/{shard_id}/snapshots/settings", data=data)
 
-    # TODO: Reword the docstring once a running shard's state says if the shard can sleep (U18b).
-    # As of AMP 3.0.1 the state's `sleep` reads `None`, and the sleep is answered 202 for a shard that can't sleep.
     async def sleep_shard(self, shard_id: str) -> None:
         """Put a shard to sleep, so it wakes when a player connects.
 
@@ -3385,9 +3403,10 @@ class ShardModule(Base):
 
         A shard whose template names a sleep port that doesn't exist can't sleep.
 
-        - With sleep mode on, AMP answers 202 for a shard that can't sleep. The shard's console then says the server
-          can't be put to sleep.
-        - `ShardStatus.sleep` doesn't tell beforehand if the shard can sleep, as AMP sends `None` for a running shard.
+        - With sleep mode on, AMP refuses with 400 a shard that AMP found unable to sleep at the shard's last start.
+        - That start sent a :attr:`LifecycleKind.sleep_status` event saying why.
+        - :attr:`ShardStatus.sleep` tells beforehand if the shard can sleep, once AMP has worked it out while the shard runs
+          with sleep mode on.
 
         Parameters
         ----------
@@ -3403,7 +3422,7 @@ class ShardModule(Base):
         """
         await self._request(method="POST", path=f"/api/shards/{shard_id}/sleep")
 
-    # TODO: Remove the second sentence once AMP refuses to start a shard that was never updated (U15).
+    # TODO: Remove the bullets on a shard that was never updated once AMP refuses to start that shard (U15).
     # As of AMP 3.0.2 the start is still answered 202, then fails after pulling its container.
     async def start_shard(self, shard_id: str) -> None:
         """Start a shard's game.
@@ -3412,8 +3431,12 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/start``
 
-        AMP answers before the game is up, so follow the start with :meth:`get_shard_state`. A shard that was never
-        updated starts too, then fails after pulling its container, so run :meth:`update_shard` first.
+        AMP answers before the game is up, so follow the start with :meth:`get_shard_state`.
+
+        - For a shard that was never updated, this call returns without an error, and the start fails later.
+        - The failed start's :attr:`ShardStatus.status` reads :attr:`ShardState.failed_startup`, with the
+          :attr:`ShardStatus.last_error_code` ``"agent.msg.executableNotFound"``.
+        - Run :meth:`update_shard` first, or :meth:`update_shard` with `then_start` `True` to install and start the game.
 
         Parameters
         ----------
@@ -3426,10 +3449,11 @@ class ShardModule(Base):
             **400** - If the shard is suspended `shards.error.suspended`.\n
             **409** - If the game's licence isn't accepted `shards.error.eulaRequired`. See :meth:`accept_shard_eula`.
             The error's `params` holds the game's name as `app`, the licence's `url` and the shard `setting` that keeps
-            the acceptance, eg. ``"eula"``. The shard stays stopped.\n
+            the acceptance, eg. ``"eula"``. AMP doesn't hold the shard. The shard's :attr:`ShardStatus.status` stays
+            :attr:`ShardState.stopped`.\n
             **409** - If a setting the game needs is empty `shards.error.settingRequiredBeforeStart`. The error's
-            `params` names the settings, as `fields` and by their keys as `fieldKeys`, eg. ``"DownloadType"``. The shard
-            stays stopped.\n
+            `params` names the settings, as `fields` and by their keys as `fieldKeys`, eg. ``"DownloadType"``. AMP
+            doesn't hold the shard. The shard's :attr:`ShardStatus.status` stays :attr:`ShardState.stopped`.\n
             **409** - If the shard is already running.
 
         """
@@ -3511,8 +3535,8 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/stop``
 
-        AMP answers before the game has stopped, so follow the stop with :meth:`get_shard_state`. A game still running
-        after its template's `TemplateLifecycle.exitTimeout` is killed (``"shards.msg.stopGraceExpired"``).
+        AMP answers before the game has stopped, so follow the stop with :meth:`get_shard_state`. AMP kills a game still
+        running after the template's `TemplateLifecycle.exitTimeout`, with the code ``"shards.msg.stopGraceExpired"``.
         :meth:`kill_shard` kills a game at once.
 
         A stop of a shard that is updating aborts the update (``"Update aborted"``), as :meth:`abort_shard_update` does.
@@ -3582,7 +3606,9 @@ class ShardModule(Base):
         Returns
         -------
         :class:`Snapshot`
-            The snapshot, still running. Follow the snapshot with :meth:`get_shard_snapshots`.
+            The snapshot, its `status` still :attr:`SnapshotState.running`.
+            - The snapshot has finished once :meth:`get_shard_snapshots` lists the snapshot with `status`
+              :attr:`SnapshotState.complete` or :attr:`SnapshotState.failed`.
 
         Raises
         ------
@@ -3622,16 +3648,17 @@ class ShardModule(Base):
 
         Endpoint: ``POST /api/shards/{shard_id}/update``
 
-        AMP always starts a running shard again once its update is done, as the update stops the shard first. A stopped
-        shard stays stopped after its update, unless `then_start` is True. :meth:`abort_shard_update` aborts an update,
-        and so does :meth:`stop_shard`.
+        - The update stops a running shard first. AMP starts the shard again by itself once the update succeeds.
+        - A stopped shard stays stopped after the update, unless `then_start` is `True`.
+        - :meth:`abort_shard_update` and :meth:`stop_shard` abort an update. The shard's :attr:`ShardStatus.status` then
+          reads :attr:`ShardState.stopped`, see :meth:`abort_shard_update`.
 
         Parameters
         ----------
         shard_id : :class:`str`
             The shard's ID.
         then_start : :class:`bool`, optional
-            If AMP starts a stopped shard once the update has finished successfully or not, by default False.
+            If AMP starts a stopped shard after a successful update or not, by default False.
             - The start runs the same checks as :meth:`start_shard`.
 
         Returns
@@ -3781,7 +3808,7 @@ class ShardModule(Base):
         trigger : Union[:class:`ScheduleTrigger`, None], optional
             When it runs, by default None.
         steps : Union[list[:class:`ScheduleStep`], None], optional
-            What it does, in order, by default None.
+            The steps the schedule runs, in order, by default None.
         description : Union[:class:`str`, None], optional
             A description, by default None.
         run_timeout : Union[:class:`str`, None], optional
@@ -3893,13 +3920,16 @@ class ShardModule(Base):
         ValueError
             If `chunk_size` is less than 1. Nothing is sent.
         AMPAPIUploadError
-            If AMP already holds part of an upload to `path` and `resume` is False, or holds more bytes than `content`
-            has whatever `resume` says. No chunk is sent then. It is also raised when AMP stops taking the chunks,
-            so the upload doesn't send the same chunk forever.
+            If AMP already holds part of an upload to `path` and `resume` is False. No chunk is sent.\n
+            If AMP holds more bytes of an upload to `path` than `content` has, whatever `resume` says. No chunk is sent.\n
+            If AMP stops taking the chunks, eg. a chunk AMP answers without taking more bytes. The call stops there
+            instead of sending the same chunk again. Call again with `resume=True` to carry on from the error's
+            `received`.
         AMPAPIRequestError
             If AMP refuses the upload's start, a chunk or the commit.
-            - A refused chunk or commit carries a note naming the upload's session ID and the bytes AMP holds, and
-              `resume=True` carries on from there. A refused start has no note.
+            - A refused chunk or commit carries a note naming the upload's session ID and the bytes AMP holds. Call
+              again with `resume=True` to carry on from there.
+            - A refused start carries no note, as no chunk was sent. Fix the cause the error names, then call again.
 
         """
         if chunk_size < 1:
