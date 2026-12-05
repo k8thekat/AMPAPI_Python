@@ -93,9 +93,9 @@ class NetworkModule(Base):
         path: str = f"/api/networking/private-networks/{network_id}/members"
         return await self._request(method="POST", path=path, data={"shardId": shard_id})
 
-    # TODO: Trim the note and the warning once AMP fixes the gateway status gaps and keeps the publications (U26b, U26e, U31).
+    # TODO: Trim the note once AMP fixes the gateway status gaps (U26b, U26e).
     # As of AMP 3.0.2 a running shard still routes only after it restarts, and a new tunnel reads `Fault` while it connects.
-    # As of AMP 3.0.2 making the gateway still deletes the shard's publications.
+    # The warning stays: CubeCoders say deleting the publications is intended (U31, 2026-12-04).
     async def create_gateway(self, *, shard_id: str, front_spire_id: str) -> GatewayResponse:
         """Route a shard through a front spire, so players reach it at that spire's address.
 
