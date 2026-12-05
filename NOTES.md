@@ -80,9 +80,10 @@ Kat's decisions, from 2026-11-06 on (`.local_data/plans/amp3_exploration/plan.md
     - The rest of `create_shard`'s reply rides on the `Shard` it returns, read-only: `infra_settings`, `app_config`,
       `port_assignments`, `port_outcomes` and `over_licence_limit`, all `None` on a shard `create_shard` didn't make.
 - What a call returns:
-    - A TypedDict (`_types.py`), holding only what AMP sends. `_types.py` imports nothing from `_enums` or
-      `objects.py`, so `typing.get_type_hints` resolves every type. A closed set is the plain `str` / `int` with a field
-      doc naming its enum. Request bodies take the enum's value, and the method parameters keep the enum types.
+    - A TypedDict (`_types/`, one file per area, #3-81), holding only what AMP sends. `_types/` imports nothing from
+      `_enums` or `objects.py`, so `typing.get_type_hints` resolves every type. Each file imports the TypedDicts its
+      annotations name, at run time for the same reason: `common.py` and `settings.py` hold the shapes several areas
+      share and import nothing. A closed set is the plain `str` / `int` with a field doc naming its enum. Request bodies take the enum's value, and the method parameters keep the enum types.
     - An `AMPObject` (`objects.py`) where the reply has the same shape as a hub event, eg. `get_shard_state` gives a
       `ShardStatus`. It is read by attribute only, in snake_case, with the raw dict on `data`. It converts AMP's state
       numbers into the web panel's enums (`_enums.py`), and keeps a number it doesn't know as a plain `int`, so a new
@@ -200,7 +201,7 @@ Joining (`.scripts/amp3/join_spire.py` runs steps 2 to 4):
 
 ## Live events
 
-The design is Kat's (#3-79, `.local_data/plans/hub_rework/plan.md`, "Revision"). AMP 3.0.4's side is in
+The design is Kat's (#3-79, `.local_data/plans/finished/hub_rework/plan.md`, "Revision"). AMP 3.0.4's side is in
 `.local_data/plans/hubs_304/findings/hubs_304.md`.
 - The `Panel` owns at most one socket per hub (`ShardSocket`, `SpireSocket`, `TasksSocket`, each a `HubConnection`
   subclass). Events go by the ID they carry to the panel's `Shard` or `Spire`, then the spire, then the panel.
@@ -216,7 +217,7 @@ The design is Kat's (#3-79, `.local_data/plans/hub_rework/plan.md`, "Revision").
   syncs its sockets and joins again.
 - A history stream sorts console lines by `seq`, as AMP's console timestamps don't follow it.
 - Live check: `.scripts/amp3/hub_check.py` (`AMP3_VM=vm3|vm4`, `AMP3_MOVE=vm5` for the moves). Offline replay of the
-  3.0.4 frames: `.local_data/plans/hub_rework/scripts/offline_check.py`.
+  3.0.4 frames: `.local_data/plans/finished/hub_rework/scripts/offline_check.py`.
 
 What AMP 3.0.4 does:
 - `POST /api/auth/hub-token` gives a token that opens one socket, within 60 seconds. It's checked only when the socket

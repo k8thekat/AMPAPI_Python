@@ -124,7 +124,7 @@ useLibraryCodeForTypes = true
 reportIncompatibleMethodOverride = false
 
 [tool.setuptools]
-packages = ["ampapi"]
+packages = ["ampapi", "ampapi._types"]
 include-package-data = true
 
 [tool.setuptools.package-data]

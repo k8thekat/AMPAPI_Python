@@ -54,6 +54,7 @@ The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 w
 - (#3-68) Docstrings: one meaning per word (CODING_STYLE.md §20), the 8 `param-as-noun` and 30 repeated-word sentences `land_check.py` found. *DONE*
 - (#3-71) Settle the `# TODO:` markers that AMP 3.0.2's replies can confirm. The Steam player fields wait for a Steam game.
 - (#3-73) Reword the older docstrings, comments and README the full-library style check flags. *DONE*
+- (#3-81) Split `_types.py` into an `ampapi/_types/` package, one file per area, each TypedDict moved unchanged. *DONE*
 
 ## ampapi/panel.py
 
