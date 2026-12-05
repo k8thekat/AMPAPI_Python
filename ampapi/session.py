@@ -80,6 +80,9 @@ SECRET_KEYS = re.compile(
     r"|externalip|externaladdress|authorization|cookie|ticket)$",
     re.IGNORECASE,
 )
+# A bare `key` holding one word is a name, eg. an HTTPS check's `"resolve"`, so it's kept.
+# A licence key or an SSH key under `key` always has digits, dashes or spaces, so it's still blanked.
+PLAIN_WORD = re.compile(r"[a-z]+(?:[A-Z][a-z]*)*")
 # A game's device sign-in code, wherever it sits in a string: a hytale update put "Authorization code: <code>" in its
 # running task's `message`, and the sign-in URL carries it as `user_code=`.
 SIGN_IN_CODES = re.compile(r"(user_code=|Authorization code: )[A-Za-z0-9-]+", re.IGNORECASE)
@@ -97,8 +100,15 @@ CONSOLE_PASSWORDS = re.compile(
 # Any IPv4 address in a string value. Only the global ones are blanked, and only under keys that name an address,
 # as four-part version strings (`minAMPVersion`, `agentVersion`) look just like global IPs.
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+# Anything shaped like an IPv6 address. `ipaddress` throws out a time or a MAC address the pattern also matches.
+# It never ends at a `.`, so `::ffff:192.168.4.51` (an IPv4 address in IPv6 form) is left to `IPV4`.
+IPV6 = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:.])")
 # `uri` and `url` too, as an endpoint's `steam://connect/<address>:<port>` link carries the public address.
-ADDRESS_KEYS = re.compile(r"(host|hosts|address|addresses|ip|ips|display|endpoint|endpoints|origin|uri|url)$", re.IGNORECASE)
+# `expected` and `found` are an HTTPS check's address mismatch, the panel's public IP against what the name resolved to.
+ADDRESS_KEYS = re.compile(
+    r"(host|hosts|address|addresses|ip|ips|display|endpoint|endpoints|origin|uri|url|expected|found)$",
+    re.IGNORECASE,
+)
 # A GUID in a request path, which a capture's file name swaps for `{id}` so one route's captures sort together.
 GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 # Anything else a file name shouldn't hold, eg. the `%` of an escaped file path.
@@ -122,9 +132,11 @@ def redact(value: Any, key: str = "") -> Any:
     """Hide the secrets in a request or a reply, at any depth.
 
     A string under a secret-looking key (a token, password, key, secret, recovery code, download ticket, or the
-    `Authorization` header) becomes ``"<redacted str len=N>"``. A game's sign-in code is blanked wherever it sits in a
-    string. A public IP under a key such as `host`, `address` or `url` becomes ``"<public ip>"``. Private addresses are
-    left as they are. Running `redact` again over a redacted copy changes nothing.
+    `Authorization` header) becomes ``"<redacted str len=N>"``. A `key` holding a single word, eg. an HTTPS check's
+    ``"resolve"``, is kept. A game's sign-in code is blanked wherever it sits in a string. A public IPv4 or IPv6 address
+    under a key such as `host`, `address` or `url`, or an HTTPS check's `expected` and `found`, becomes
+    ``"<public ip>"``. Private addresses are left as they are. Running `redact` again over a redacted copy changes
+    nothing.
 
     A password after one of these labels is blanked wherever it sits in a string, and the label stays:
 
@@ -156,7 +168,7 @@ def redact(value: Any, key: str = "") -> Any:
     if not isinstance(value, str) or value.startswith("<redacted str len="):
         return value
 
-    if SECRET_KEYS.search(key) and value:
+    if SECRET_KEYS.search(key) and value and not (key.lower() == "key" and PLAIN_WORD.fullmatch(value)):
         return f"<redacted str len={len(value)}>"
     # A recovery code is sent as `code`, but AMP's error codes there are dotted keys and a crash's exit code is a number
     if key.lower() == "code" and value and is_dotted_key(value=value) is False and value.lstrip("-").isdigit() is False:
@@ -164,7 +176,8 @@ def redact(value: Any, key: str = "") -> Any:
     value = SIGN_IN_CODES.sub(r"\1<redacted>", value)
     value = CONSOLE_PASSWORDS.sub(r"\g<label>\g<quote><redacted>", value)
     if ADDRESS_KEYS.search(key):
-        return IPV4.sub(_blank_public_ip, value)
+        value = IPV4.sub(_blank_public_ip, value)
+        return IPV6.sub(_blank_public_ip, value)
     return value
 
 
