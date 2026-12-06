@@ -343,3 +343,18 @@ The order:
 - 5.0.0 from `main` first.
 - Then the 6.0.0 betas from AMP3-beta.
 - At AMP 3's release, 6.0.0 final, and the AMP 3 line becomes `main`, and the AMP 2 line moves to a `5.x` branch.
+
+The switch happens at 6.0.0 final (Kat, 2026-12-05, #3-82). Waiting for AMP 2's retirement instead would leave the default install on the AMP 2 line for as long as CubeCoders keeps AMP 2 alive. Until 6.0.0, AMP 3 stays
+on AMP3-beta and AMP 2 on `developer` / `main`. One branch can't carry both, as one package name can't hold two lines
+without splitting the imports.
+1. Branch `5.x` from `main` (and from `developer`, if it holds unreleased 5.x work). AMP 2 fixes ship from `5.x` as
+   5.0.2 and on, and the `cc-ampapi~=5.0` pin picks them up.
+2. Merge AMP3-beta into `developer` as one merge commit that takes AMP3-beta's files whole. AMP3-beta shares no commit
+   with `developer` (it started fresh, with no AMP 2 code), so the merge needs `--allow-unrelated-histories`. Both
+   histories stay, and nothing is force pushed.
+   - `git merge --allow-unrelated-histories --no-commit AMP3-beta`, then `git read-tree -u --reset AMP3-beta`, then
+     commit.
+3. Before that merge is pushed, give `CHANGELOG.md` a `# Version -` header (#3-76). `changelog.yml` runs on every push
+   to `developer` and needs one.
+4. Open the pull request from `developer` to `main` as usual, then release 6.0.0 from `main`.
+5. When AMP 2 is retired, `5.x` stops taking commits and is archived. Nothing else changes.
