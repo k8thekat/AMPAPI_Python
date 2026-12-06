@@ -151,13 +151,21 @@ class _LoggedOutError(ConnectionError):
 
 
 class HubConnection:
-    """One WebSocket to one of AMP's SignalR hubs, kept open until :meth:`stop` or a logout.
+    """One WebSocket, a hub socket, to one of AMP's SignalR hubs, kept open until :meth:`stop` or a logout.
 
     The :class:`Panel` makes and runs each hub socket, see :class:`Hub`.
 
     - The socket connects with a hub token from the :class:`Session`.
     - The socket sends each join the socket holds again on each connect.
     - The socket connects again after a drop, until :meth:`stop` or a logout.
+
+    AMP's hubs are its SignalR endpoints, ``/hubs/shard``, ``/hubs/spire`` and ``/hubs/tasks``. A join, eg.
+    ``"JoinShard"``, subscribes the socket to a single shard's or spire's events. AMP sends ``"state"``,
+    ``"spire_presence"`` and ``"task"`` events without a join.
+
+    .. note::
+        The panel sends the joins that its listeners, streams and `wait_for` calls need. Code that uses live events
+        doesn't call :meth:`join` or :meth:`leave` itself, see :class:`Hub`.
 
     .. versionadded:: 6.0.0
 
@@ -224,7 +232,7 @@ class HubConnection:
 
     @property
     def running(self) -> bool:
-        """If the connection is up, or waiting to connect again."""
+        """If the socket is connected, or waiting to connect again."""
         return self._runner is not None and not self._runner.done()
 
     @property
@@ -255,8 +263,8 @@ class HubConnection:
         AMPAPIHubError
             If AMP couldn't run the call, eg. a method it doesn't have.
         ConnectionError
-            If the connection isn't open.
-            If the connection closes before the reply.
+            If the socket isn't connected.
+            If the socket closes before AMP's reply.
         TimeoutError
             If no reply comes within 15 seconds.
 
@@ -311,7 +319,8 @@ class HubConnection:
 
         |coro|
 
-        A leave that fails is ignored, as the join is forgotten either way.
+        A leave that fails doesn't raise. The socket has forgotten the join already, and the next connect doesn't send
+        the join again.
 
         Parameters
         ----------
@@ -370,8 +379,8 @@ class HubConnection:
     async def _connect(self) -> None:
         """Open the socket with a fresh hub token, do the handshake, start reading and send each join.
 
-        A failure once the socket is open closes the socket and stops its reader, which keeps the next connect from
-        doubling the events.
+        A failure once the socket is open closes the socket and stops its reader. Otherwise the old reader would hand on each
+        event alongside the next connect's reader.
         """
         logouts: int = self.session._logouts  # pyright: ignore[reportPrivateUsage]
         token: str = (await self.session.get_hub_token())["token"]
@@ -705,14 +714,15 @@ class _Subscription:
     def _end(self, error: Optional[Exception]) -> bool:  # noqa: ARG002 # A subclass that reports `error` overrides it
         """End this subscription because its socket or its join ended for good, with `error` when AMP refused something.
 
-        Returns `True` when the subscription ended and the panel drops the subscription. A listener stays, and returns `False`.
+        Returns `True` when the subscription ended and the panel drops the subscription. :class:`_Listener` overrides
+        `_end` to return `False`, as a listener stays.
         """
         self._close()
         return True
 
 
 class _Worker:
-    """One listener's queue and the task that works through it, so it keeps its order and a slow one blocks nobody."""
+    """One listener's queue and the task that works through the queue in order. A slow handler holds up no other listener."""
 
     handler: Callable[[Any], Awaitable[None]]
     event: str
@@ -846,15 +856,18 @@ class HubStream[T](_Subscription):
     - The panel sends the stream's joins on ``async with``, or at the first step of a loop over the stream.
     - Leaving the ``async with`` block, or :meth:`aclose`, closes the stream at once. The panel then sends the leave for
       each join no other listener, stream or `wait_for` needs.
-    - A bare ``async for`` that ends, eg. with `break`, closes the stream only when Python finalizes the loop's iterator,
-      which can be later. Use ``async with`` to close the stream at once.
     - :meth:`Panel.stop_listening` and a logout end the stream's loop once the stream's waiting events are read, see
       :class:`Hub`.
-    - A hub socket AMP refuses for good, eg. a refused login, ends the stream's loop by raising AMP's refusal.
+    - A hub socket AMP refuses for good, eg. a refused login, ends the stream's loop by raising AMP's refusal, eg.
+      :exc:`AMPAPIHubError` or :exc:`AMPAPILoginError`.
     - With `history`, the stream gives what AMP already holds first, with no gap and no repeat before the live events,
       see :meth:`Hub.stream`.
-    - A slow reader loses the oldest waiting events past 1,000, with a warning. A ``"metrics"`` stream keeps the newest 8
-      samples of each shard.
+
+    .. warning::
+        - A bare ``async for`` that ends, eg. with `break`, leaves the stream open until Python finalizes the loop's
+          iterator. Python may do that much later. Use ``async with`` to close the stream at once.
+        - A slow reader loses the oldest waiting events past 1,000, with a logged warning. A ``"metrics"`` stream keeps
+          the newest 8 samples of each shard.
 
     .. versionadded:: 6.0.0
 
@@ -1057,64 +1070,85 @@ class HubStream[T](_Subscription):
 
 
 class Hub:
-    """The base class of :class:`Panel`, :class:`Shard` and :class:`Spire` for live events: listeners, streams and `wait_for`.
+    """Live events from AMP: a shard's console and state, players joining and leaving, running tasks, and more.
+
+    :class:`Panel`, :class:`Spire` and :class:`Shard` share these methods. The object a method is called on picks the
+    shards and spires the events come from.
 
     .. code-block:: python
 
-        async def on_console(shard: Shard, data: ConsoleLine) -> None:
-            print(shard.display_name, data.text)
+        # Print each console line from one shard
+        async def on_console(shard: Shard, line: ConsoleLine) -> None:
+            print(shard.display_name, line.text)
 
 
         shard.add_listener(on_console, "console")
+
+        # Wait for the shard to finish starting
+        await shard.start()
         state: ShardStatus = await shard.wait_for("state", check=lambda state: state.is_running, timeout=120)
+
+        # Read the panel's tasks as they update
         async with panel.stream("task", history=True) as tasks:
             async for task in tasks:
                 print(task.name, task.progress_percent)
 
-    Three ways to hear an event: :meth:`add_listener` (or :meth:`listen`), :meth:`stream` and :meth:`wait_for`.
-    :meth:`Panel.stop_listening` ends them all.
+    Three ways to get events:
 
-    The words the live event docs use:
+    - :meth:`add_listener`, or the :meth:`listen` decorator: calls a coroutine function with each event until
+      :meth:`remove_listener`. Suits a bot or a dashboard that runs all the time.
+    - :meth:`stream`: hands the events to an ``async for`` loop while the loop runs.
+    - :meth:`wait_for`: waits for a single event, eg. a shard finishing its start.
 
-    - **Hub**: this class. AMP's own hubs are its SignalR endpoints, ``/hubs/shard``, ``/hubs/spire`` and ``/hubs/tasks``.
-        - The panel opens a WebSocket, a hub socket, to each of AMP's hubs that a listener, stream or `wait_for` needs.
-        - The panel closes a hub socket once the socket holds no join, and no listener, stream or `wait_for` needs an
-          event that comes without a join.
-    - **Join**: AMP's subscription of a hub socket to one shard's events (`JoinShard`), to one spire's ``"spire_state"``
-      events (`JoinSpire`), or to the ``"network_status"`` events (`JoinNetwork`).
-        - The panel sends a join when the first listener, stream or `wait_for` that needs the join is added.
-        - The panel sends the leave for each join no listener, stream or `wait_for` needs any more.
+    :meth:`Panel.stop_listening` removes all three kinds at once.
 
-    Where a listener, stream or `wait_for` is attached sets the events it hears:
+    What each object hears:
 
-    - On a shard: that shard's events, and the tasks aimed at that shard.
-    - On a spire: the spire's ``"spire_state"`` and ``"spire_presence"`` events, the tasks aimed at that spire, and the
-      events of each shard on the spire.
-        - A shard made on the spire or moved onto it is heard from then on, and the panel sends any join the shard needs.
-        - A shard moved off the spire is no longer heard. The panel sends the shard's leave unless another listener,
-          stream or `wait_for` needs the join.
-    - On the panel: all shards and spires the logged in user can view, and all tasks. Only the panel hears
-      ``"network_status"``.
-        - A new shard is heard from its first ``"state"`` event, and the panel sends any join the shard needs.
+    - A :class:`Shard`: the shard's own events and tasks.
+    - A :class:`Spire`: the spire's own events and tasks, and the events of each shard on the spire. A shard moved onto
+      the spire is heard from then on, and a shard moved away is no longer heard.
+    - The :class:`Panel`: the events of all shards and spires the logged in user can view, all the tasks the logged in
+      user started, and ``"network_status"``.
 
-    - ``"state"``, ``"spire_presence"`` and ``"task"`` events come without a join.
-        - AMP sends each shard's ``"state"`` events to any shard socket.
-        - Each :class:`Shard` keeps :attr:`Shard.state` current while the shard socket is open.
-        - AMP sends ``"spire_presence"`` events to any spire socket.
-        - ``"task"`` events come on the tasks socket, which takes no joins and carries only the tasks the logged in user
-          started.
-    - Attach a listener or stream before the call that causes the events, eg. before :meth:`Shard.start`. AMP sends the
-      first events within milliseconds of its reply. An event AMP sends before the join is missed.
-    - A ``"state"`` or ``"spire_state"`` :meth:`wait_for` made after the call still works, as a :class:`ShardStatus` or
-      :class:`SpireStatus` AMP sent before the :meth:`wait_for` call counts.
-    - Console lines AMP sends while a hub socket connects again are lost. To read the missed lines, call
-      :meth:`Shard.get_console_history`, or open a new ``"console"`` stream with ``history=True``.
-    - A logout closes the hub sockets.
-        - A logout keeps the listeners. :meth:`Panel.stop_listening` removes the listeners.
-        - The listeners resume after the next login: the panel opens their hub sockets and sends their joins again. The
-          next login is :meth:`Session.login`, or the next call that logs in.
-        - A stream's loop ends once the stream's waiting events are read.
-        - A `wait_for` raises :exc:`ConnectionError`.
+    ====================================== ============================ ===================
+    Event                                  Data                         Heard on
+    ====================================== ============================ ===================
+    ``"console"``                          :class:`ConsoleLine`         Shard, Spire, Panel
+    ``"state"``                            :class:`ShardStatus`         Shard, Spire, Panel
+    ``"lifecycle"``                        :class:`LifecycleEvent`      Shard, Spire, Panel
+    ``"metrics"``                          :class:`ShardMetrics`        Shard, Spire, Panel
+    ``"players"``                          list[:class:`ShardPlayer`]   Shard, Spire, Panel
+    ``"player_joined"``, ``"player_left"`` :class:`ShardPlayer`         Shard, Spire, Panel
+    ``"migration"``                        :class:`ShardMigration`      Shard, Spire, Panel
+    ``"snapshot"``                         :class:`ShardSnapshots`      Shard, Spire, Panel
+    ``"schedule_run"``                     :class:`ScheduleExecution`   Shard, Spire, Panel
+    ``"task"``                             :class:`RunningTask`         Shard, Spire, Panel
+    ``"spire_state"``                      :class:`SpireStatus`         Spire, Panel
+    ``"spire_presence"``                   :class:`SpirePresence`       Spire, Panel
+    ``"network_status"``                   :class:`NetworkStatus`       Panel
+    ====================================== ============================ ===================
+
+    ``"task"`` events carry only the tasks the logged in user started.
+
+    .. warning::
+        - An event that happens before its listener or stream is added is missed. Add it before the call that causes
+          the events, eg. before :meth:`Shard.start`, as AMP sends the first events within milliseconds. A
+          :meth:`wait_for` with ``"state"`` or ``"spire_state"`` still works after the call, as a status AMP sent
+          before the :meth:`wait_for` counts.
+        - Console lines sent while the connection to AMP drops and reconnects are lost. To read the missed lines, call
+          :meth:`Shard.get_console_history`, or open a ``"console"`` stream with ``history=True``.
+
+    .. note::
+        After a logout:
+
+        - Listeners stay, and resume after the next login.
+        - A stream's loop ends once the waiting events are read.
+        - A :meth:`wait_for` still waiting raises :exc:`ConnectionError`.
+
+    .. note::
+        Use the shard and spire objects the panel hands out, eg. from :meth:`Panel.get_shard`. Only the panel's object
+        for a shard or spire hears that shard's or spire's events. These methods raise :exc:`ValueError` on another
+        copy.
 
     .. versionadded:: 6.0.0
 
@@ -1179,11 +1213,14 @@ class Hub:
         - Each listener has a separate queue, which keeps the listener's events in order.
         - A slow handler holds up no other listener.
         - A slow ``"metrics"`` listener keeps only the newest 8 waiting samples of each shard the listener hears.
-        - A handler that raises is logged and skipped.
         - A ``"task"`` listener also gets the tasks running at the moment the tasks socket connects, each time the socket
           connects.
-        - A join AMP refuses is logged as a warning, naming the shard or spire and AMP's reason, eg.
-          ``"hubs.error.shardForbidden"`` for a shard the logged in user can't view. The listener stays added.
+
+        .. warning::
+            - A handler that raises is logged, and the listener goes on with the next event.
+            - A join AMP refuses is logged as a warning, naming the shard or spire and AMP's reason, eg.
+              ``"hubs.error.shardForbidden"`` for a shard the logged in user can't view. The listener stays added, and
+              hears no event that needs the refused join.
 
         Parameters
         ----------
@@ -1285,7 +1322,7 @@ class Hub:
             The coroutine function that was added.
             - A function equal to the added function works too, eg. a fresh `self.on_x` for a bound method.
         name : :class:`HubEvent`
-            The event it was added for.
+            The event the listener was added for.
 
         """
         # Matched with `==`: each `self.on_x` makes a new bound method, equal to the one added but never the same object.
@@ -1331,7 +1368,7 @@ class Hub:
         history : :class:`bool`, optional
             `True` for the stream to give what AMP already holds before the live events, by default False.
             - ``"console"``: the console history of each shard the stream hears, oldest first.
-            - ``"task"``: the running tasks aimed at this shard or spire, or all running tasks for a stream on the panel.
+            - ``"task"``: the running tasks aimed at this shard or spire, or the logged in user's running tasks on the panel.
             - ``"state"``: the :class:`ShardStatus` of each shard the stream hears, from :meth:`Shard.get_state`.
             - ``"spire_state"``: the :class:`SpireStatus` of each spire the stream hears, from :meth:`Spire.get_state`.
             - Other events have nothing to give first.
@@ -1473,12 +1510,13 @@ class Hub:
 
         eg. ``await shard.wait_for("state", check=lambda state: state.is_running, timeout=120)``.
 
-        - For ``"state"`` and ``"spire_state"``, a :class:`ShardStatus` or :class:`SpireStatus` AMP sent before this
-          call counts, whether or not a hub socket was open before the call.
-        - A shard whose :attr:`ShardStatus.status` reached :attr:`ShardState.stopped` between :meth:`Shard.stop` and
-          this call makes the `wait_for` return that :class:`ShardStatus` at once, if the :class:`ShardStatus` passes
-          `check`.
-        - Once the `wait_for` ends, the panel sends the leave for each join no other listener, stream or `wait_for` needs.
+        Once the `wait_for` ends, the panel sends the leave for each join no other listener, stream or `wait_for` needs.
+
+        .. note::
+            For ``"state"`` and ``"spire_state"``, a :class:`ShardStatus` or :class:`SpireStatus` AMP sent before this
+            call counts, whether or not a hub socket was open before the call. eg. a ``"state"`` `wait_for` made once a
+            shard has reached :attr:`ShardState.stopped` after :meth:`Shard.stop` returns the stopped
+            :class:`ShardStatus` at once, if `check` passes the status.
 
         Parameters
         ----------
