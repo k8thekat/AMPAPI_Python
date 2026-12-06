@@ -55,7 +55,7 @@ The worktree carries its own copies, all gitignored, so nothing reaches back int
 ## Library layout
 
 Kat's decisions, from 2026-11-06 on (`.local_data/plans/amp3_exploration/plan.md`, Decisions 4-7, and
-`.local_data/plans/module_layout/plan.md`):
+`.local_data/plans/finished/module_layout/plan.md`):
 - `Session` is the connection: login, renewal, logout, reauth, second factor, the hub token. It holds `accept_invite`
   and `preview_invite` too, as the invitee has no account yet.
 - Each API area is a `...Module` mixin on `Base`, composed into `Panel`, the way 5.x composes `Controller`:
@@ -114,11 +114,13 @@ Kat's decisions, from 2026-11-06 on (`.local_data/plans/amp3_exploration/plan.md
 - `__getattr__` and `__setattr__` sit under `if not TYPE_CHECKING:`, as either one makes pyright accept any attribute
   name, a misspelt one too.
 - `Preferences.default()` sends the value the web panel shows for each `null` preference, read from the panel's bundle
-  (`.local_data/plans/preferences_default/panel_defaults.md`). It sends `theme=""` and leaves out `locale` (the panel
-  reads an empty locale as English), `notifyOnStateChange` and `notifyOnUpdateAvailable` (the panel never reads them).
-- What each infra field does on a running game is in `.local_data/plans/settings_objects/findings/infra_fields.md`. On
-  vm3 a Podman shard's memory and CPU limits aren't enforced, as rootless Podman falls back to cgroupfs without a
-  systemd user session for `amp`. That's the host's setup, so the docs say only what AMP sets.
+  (`.local_data/plans/finished/preferences_default/panel_defaults.md`). It sends `theme=""` and leaves out `locale`
+  (the panel reads an empty locale as English), `notifyOnStateChange` and `notifyOnUpdateAvailable` (the panel never
+  reads them).
+- What each infra field does on a running game is in
+  `.local_data/plans/finished/settings_objects/findings/infra_fields.md`. On vm3 a Podman shard's memory and CPU limits
+  aren't enforced, as rootless Podman falls back to cgroupfs without a systemd user session for `amp`. That's the
+  host's setup, so the docs say only what AMP sets.
 
 ## How AMP 3 behaves, where it shapes the code
 
@@ -202,7 +204,7 @@ Joining (`.scripts/amp3/join_spire.py` runs steps 2 to 4):
 ## Live events
 
 The design is Kat's (#3-79, `.local_data/plans/finished/hub_rework/plan.md`, "Revision"). AMP 3.0.4's side is in
-`.local_data/plans/hubs_304/findings/hubs_304.md`.
+`.local_data/plans/finished/hubs_304/findings/hubs_304.md`.
 - The `Panel` owns at most one socket per hub (`ShardSocket`, `SpireSocket`, `TasksSocket`, each a `HubConnection`
   subclass). Events go by the ID they carry to the panel's `Shard` or `Spire`, then the spire, then the panel.
 - Each listener, stream and `wait_for` is a subscription on a `Shard`, `Spire` or `Panel`, and where it's attached sets

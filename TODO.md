@@ -36,7 +36,7 @@ The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 w
 ---
 
 - (#3-48) A structure pass: lower-case routes and an Endpoint line on every call, docstrings without test-run context, request TypedDicts, body spacing. *DONE*
-- (#3-51) Fix the code analysis findings (`.local_data/plans/code_analysis/summary.md`).
+- (#3-51) Fix the code analysis findings (`.local_data/plans/finished/code_analysis/summary.md`).
     - Group A, the `Session` paths. *DONE*
     - Group B, stale objects and the registry. *DONE* (#3-51.6)
     - Group C, writes that lose data. *DONE* (#3-51.7)
@@ -45,7 +45,7 @@ The `3-` marks the AMP3 index, so its numbers never meet the 5.x index's; AMP3 w
     - Groups E (names), F (types) and H (docs). *DONE* (#3-51.10)
 - (#3-51.11) Shard infra and preferences as `AMPSettings` objects, built from keywords or read from AMP, where the update calls send only the fields set. *DONE*
 - (#3-51.10f) Request TypedDicts: `NotRequired` for keys the library leaves out, `Optional` only for keys sent as null. *DONE*
-- (#3-56) Match the library to AMP's own OpenAPI document (`.local_data/plans/openapi_compare/plan.md`).
+- (#3-56) Match the library to AMP's own OpenAPI document (`.local_data/plans/finished/openapi_compare/plan.md`).
     - The shards area. *DONE* (#3-56.6)
     - Spires and platform. *DONE* (#3-56.7)
     - Accounts and session. *DONE* (#3-56.8)
