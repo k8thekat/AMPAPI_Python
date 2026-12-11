@@ -599,10 +599,12 @@ class SpirePortResponse(TypedDict):
     range: int
     "How many ports in a row from `port` the shard holds, 1 for a single port."
     protocol: str
-    """eg. ``"TCP"`` or ``"UDP"``."""
+    """``"Both"``, ``"TCP"`` or ``"UDP"``."""
     ref: str
     """The port's name in the template, eg. ``"ServerPort"``."""
     name: str
+    """A translation key for a template's port, eg. ``"port.ServerPort.name"``.
+    - `ref` has the template's name for the port."""
     shardId: str
     """All zeros for a shard the logged in user can't view.
     - That port's `ref`, `name` and `shardName` are empty too."""
