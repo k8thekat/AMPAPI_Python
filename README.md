@@ -104,7 +104,7 @@ async def main() -> None:
             state: ShardStatus = await shard.get_state()
             print(shard.display_name, state.status, state.is_running)
 
-            # AMP answers a start before the game is up, so check `get_state()` again to see it running.
+            # AMP answers a start before the game is up. `shard.start(wait=True)` returns once the start has ended.
             if shard.display_name == "Minecraft" and state.status == ShardState.stopped:
                 await shard.start()
 
@@ -127,7 +127,7 @@ See [samples](./samples) for scripts you can run against your own panel. Each on
 AMP 3 pushes live events through its SignalR hubs, over one WebSocket, a hub socket, per hub. The panel opens the hub sockets your listeners, streams and `wait_for` calls need, and connects again after a drop. You get each event's data as an object, three ways:
 
 ```py
-from ampapi import ConsoleLine, Panel, Session, Shard, ShardStatus
+from ampapi import ConsoleLine, Panel, Session, Shard, ShardState, ShardStatus
 
 
 async def main() -> None:
@@ -141,9 +141,9 @@ async def main() -> None:
         async def on_console(shard: Shard, data: ConsoleLine) -> None:
             print(f"[{shard.display_name}] {data.text}")
 
-        # 2. A `wait_for`: the first event that passes the check.
-        await shard.start()
-        state: ShardStatus = await shard.wait_for("state", check=lambda state: state.is_running, timeout=180)
+        # 2. A `wait_for`: the first event with one of the statuses, eg. once someone stops the shard from the web panel.
+        # `check=` takes a function for anything a status can't select.
+        state: ShardStatus = await shard.wait_for("state", status=ShardState.stopped, timeout=600)
 
         # 3. A stream: an `async for` loop, with what AMP already holds first when you ask for `history`.
         async with panel.stream("task", history=True) as tasks:
@@ -165,7 +165,8 @@ Worth knowing up front:
 - `Shard.state` and `Spire.state` hold the latest `ShardStatus` or `SpireStatus` the panel received. `Shard.get_state()` and `Spire.get_state()` read a current `ShardStatus` or `SpireStatus` from AMP.
 - `ShardStatus.status` holds the shard's `ShardState`, eg. `ShardState.running_ready`.
 - Attach a listener or stream before the call that causes the events, eg. before `shard.start()`. An event AMP sends before the panel joins the shard is missed.
-- A `wait_for("state")` made after the call still works, as a `ShardStatus` AMP sent before the `wait_for` call counts.
+- To wait for a start, stop or restart to end, use the call's own `wait`, eg. `state = await shard.start(wait=True, timeout=300)`. A `wait_for("state")` made after the call can end on the status from before the call.
+- A `wait_for("state")` also counts each shard's current status, read with a REST call per shard.
 - A logout ends the streams and `wait_for` calls, and keeps the listeners. The listeners resume after the next login, eg. `await session.login()` or the next call that logs in. `panel.stop_listening()` removes the listeners too.
 
 The `Hub` class docstring has the rest: joins, when the panel opens and closes the hub sockets, which events come without a join, and what a logout does. The docstrings of `add_listener`, `stream`, `wait_for` and `Panel.stop_listening` say how each one behaves.

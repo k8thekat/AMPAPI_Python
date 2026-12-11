@@ -5,7 +5,7 @@
 It shows the three ways in:
     - a listener, added with the `@shard.listen(...)` decorator or `panel.add_listener(...)`.
     - a stream, an `async for` loop over `panel.stream(...)`.
-    - a `wait_for`, `shard.wait_for(...)`, for the first event that passes a check.
+    - a `wait_for`, `shard.wait_for(...)`, for the first event with a given status or that passes a check.
 
 Start, stop or update a shard from the web panel while it runs to see the events. With the library installed, set the
 panel's URL, a login and the ID of the shard whose console to print, then run it:

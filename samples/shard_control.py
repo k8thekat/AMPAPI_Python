@@ -30,19 +30,14 @@ async def main() -> None:
             print(f"{shard.display_name} is already running.")
         else:
             print(f"Starting {shard.display_name}...")
-            await shard.start()
-            # AMP answers a start before the game is up. We wait up to 5 minutes for a "state" event whose
-            # `ShardStatus.status` shows the game up, or failed to start.
-            # A `ShardStatus` AMP sent before the `wait_for` call counts too, whether the `wait_for` opens the shard socket
-            # or finds it open already.
-            state = await shard.wait_for(
-                "state",
-                check=lambda state: state.status in (ShardState.running_ready, ShardState.failed_startup),
-                timeout=300,
-            )
+            # AMP answers a start before the game is up. With `wait`, we wait up to 5 minutes for the start to end:
+            # the game up, or a failed start.
+            state = await shard.start(wait=True, timeout=300)
 
-        if state.status == ShardState.failed_startup:
-            print(f"{shard.display_name} failed to start: {state.last_error_message}")
+        if state.status != ShardState.running_ready:
+            # A failed start can also fall back to stopped, and AMP can send the reason a moment later
+            state = await shard.get_state()
+            print(f"{shard.display_name} failed to start: {state.status_code} {state.last_error_message}")
             return
 
         print(f"{shard.display_name} is running. Sending: {COMMAND}")
@@ -56,8 +51,7 @@ async def main() -> None:
             print(f"[{line.stream_id}] {line.text}")
 
         print(f"Stopping {shard.display_name}...")
-        await shard.stop()
-        await shard.wait_for("state", check=lambda state: state.status == ShardState.stopped, timeout=300)
+        await shard.stop(wait=True, timeout=300)
         print(f"{shard.display_name} has stopped.")
 
 

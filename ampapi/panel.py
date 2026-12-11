@@ -62,7 +62,7 @@ if TYPE_CHECKING:
         ShardResponse,
         SpireResponse,
     )
-    from .hubs import _Subscription  # pyright: ignore[reportPrivateUsage]
+    from .hubs import _Subscription, _Waiter  # pyright: ignore[reportPrivateUsage]
     from .objects import ConsoleHistory, ConsoleLine, RunningTask, ShardStatus, SpireStatus
     from .session import Session
 
@@ -684,26 +684,47 @@ class Panel(
             return [shard for shard in shards if shard.data["spireId"] == owner.id]
         return shards
 
-    def _status_holders(self, owner: Hub, event: str) -> list[Shard | Spire]:
-        """The shards or spires in `owner`'s scope whose `state` is current, for a ``"state"`` or ``"spire_state"`` `wait_for`.
+    def _spire_status_holders(self, owner: Hub) -> list[Spire]:
+        """The spires in `owner`'s scope whose `state` is current, for a ``"spire_state"`` `wait_for`.
 
-        A :attr:`Shard.state` is current only while the shard socket is open. A :attr:`Spire.state` is current only
-        while the spire socket is open and the spire is joined. A socket a `wait_for` opens itself sends each current
-        :class:`ShardStatus` or :class:`SpireStatus` at once, so a `state` held from before isn't needed then.
+        A :attr:`Spire.state` is current only while the spire socket is open and the spire is joined. A joined spire
+        sends its :class:`SpireStatus` every 3 seconds, so a `state` held from before isn't needed otherwise.
         """
-        if event == "state":
-            shard_socket: Optional[HubConnection] = self._sockets.get("shard")
-            if shard_socket is None or shard_socket.running is False:
-                return []
-            return list(self._scope_shards(owner=owner))
+        spire_socket: Optional[HubConnection] = self._sockets.get("spire")
+        if spire_socket is None or spire_socket.running is False:
+            return []
+        spires: list[Spire] = [owner] if isinstance(owner, Spire) else list(self._spires.values())
+        return [spire for spire in spires if ("JoinSpire", [spire.id]) in spire_socket.joins]
 
-        if event == "spire_state":
-            spire_socket: Optional[HubConnection] = self._sockets.get("spire")
-            if spire_socket is None or spire_socket.running is False:
-                return []
-            spires: list[Spire] = [owner] if isinstance(owner, Spire) else list(self._spires.values())
-            return [spire for spire in spires if ("JoinSpire", [spire.id]) in spire_socket.joins]
-        return []
+    async def _read_shard_states(self, owner: Hub, waiter: _Waiter) -> None:
+        """Read the current :class:`ShardStatus` of each shard in `owner`'s scope from AMP, and give it to `waiter`.
+
+        - A held :attr:`Shard.state` can be from before the shard socket last closed.
+        - AMP sends no status for a stopped shard when the socket opens. A read from AMP is current either way.
+        - The newer of the read and the held status, by `revision`, becomes the shard's `state`.
+        - A shard whose status can't be read is skipped, with a warning.
+        """
+        shards: list[Shard] = self._scope_shards(owner=owner)
+        results: list[ShardStatus | BaseException] = await asyncio.gather(
+            *(shard.get_state() for shard in shards),
+            return_exceptions=True,
+        )
+        for shard, result in zip(shards, results, strict=True):
+            if isinstance(result, Exception):
+                LOGGER.warning(
+                    "<%s.%s> | Failed to read a shard's state | ID: %s | Error: %s",
+                    __class__.__name__,
+                    "_read_shard_states",
+                    shard.id,
+                    result,
+                )
+                continue
+            if isinstance(result, BaseException):
+                raise result
+
+            if shard.state is None or result.revision > shard.state.revision:
+                shard.state = result
+            waiter._put(data=shard.state)  # pyright: ignore[reportPrivateUsage]
 
     def _wanted_shards(self) -> dict[str, Shard]:
         """The shards some subscription needs joined, by ID, less the joins AMP refused."""

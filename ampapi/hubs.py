@@ -27,7 +27,7 @@ import json
 import logging
 from collections import deque
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, Self, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, Self, Union, overload
 
 from aiohttp import ClientError, WSMsgType
 
@@ -50,13 +50,15 @@ from .objects import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Collection
     from types import TracebackType
 
     from aiohttp import ClientWebSocketResponse
 
+    from ._enums import ShardState, TaskState
     from .panel import Panel
     from .session import Session
+    from .spires import Spire
 
 __all__ = (
     "Hub",
@@ -125,6 +127,8 @@ EVENT_HUBS: dict[str, str] = {
     "network_status": "spire",
     "task": "tasks",
 }
+# The events whose data carries a status `wait_for` can select on, and the field that holds it.
+STATUS_FIELDS: dict[str, str] = {"state": "status", "migration": "status", "task": "state"}
 # The shard events AMP sends only for a shard the socket has joined. `state` reaches any shard socket without a join.
 JOINED_SHARD_EVENTS: frozenset[str] = frozenset(
     ("console", "lifecycle", "metrics", "players", "player_joined", "player_left", "migration", "snapshot", "schedule_run"),
@@ -802,20 +806,35 @@ class _Listener(_Subscription):
 
 
 class _Waiter(_Subscription):
-    """A `wait_for`: the first event that passes `check` settles `future`."""
+    """A `wait_for`: the first event with one of `statuses` that passes `check` settles `future`."""
 
     check: Optional[Callable[[Any], bool]]
+    statuses: Optional[tuple[int, ...]]
     future: asyncio.Future[Any]
 
-    def __init__(self, owner: Hub, event: str, check: Optional[Callable[[Any], bool]]) -> None:
+    def __init__(
+        self,
+        owner: Hub,
+        event: str,
+        check: Optional[Callable[[Any], bool]],
+        statuses: Optional[tuple[int, ...]] = None,
+    ) -> None:
         super().__init__(owner=owner, event=event)
         self.check = check
+        self.statuses = statuses
         self.future = asyncio.get_running_loop().create_future()
 
     def _put(self, data: Any) -> None:
-        """Settle `future` with `data` if `check` passes it. A `check` that raises settles `future` with its error."""
+        """Settle `future` with `data` if its status is in `statuses` and `check` passes it.
+
+        A `check` that raises settles `future` with its error.
+        """
         if self.future.done():
             return
+
+        if self.statuses is not None and getattr(data, STATUS_FIELDS[self.event]) not in self.statuses:
+            return
+
         try:
             passed: bool = self.check is None or self.check(data)
         except Exception as error:  # noqa: BLE001 # The caller's `check` can raise anything, and `wait_for` raises it on
@@ -1084,9 +1103,8 @@ class Hub:
 
         shard.add_listener(on_console, "console")
 
-        # Wait for the shard to finish starting
-        await shard.start()
-        state: ShardStatus = await shard.wait_for("state", check=lambda state: state.is_running, timeout=120)
+        # Wait for the shard to stop, eg. from the web panel
+        state: ShardStatus = await shard.wait_for("state", status=ShardState.stopped, timeout=600)
 
         # Read the panel's tasks as they update
         async with panel.stream("task", history=True) as tasks:
@@ -1098,7 +1116,8 @@ class Hub:
     - :meth:`add_listener`, or the :meth:`listen` decorator: calls a coroutine function with each event until
       :meth:`remove_listener`. Suits a bot or a dashboard that runs all the time.
     - :meth:`stream`: hands the events to an ``async for`` loop while the loop runs.
-    - :meth:`wait_for`: waits for a single event, eg. a shard finishing its start.
+    - :meth:`wait_for`: waits for a single event, eg. a shard stopping. For the end of a start, stop or restart you
+      make, use the call's own `wait` instead, eg. ``await shard.start(wait=True)``.
 
     :meth:`Panel.stop_listening` removes all three kinds at once.
 
@@ -1132,9 +1151,7 @@ class Hub:
 
     .. warning::
         - An event that happens before its listener or stream is added is missed. Add it before the call that causes
-          the events, eg. before :meth:`Shard.start`, as AMP sends the first events within milliseconds. A
-          :meth:`wait_for` with ``"state"`` or ``"spire_state"`` still works after the call, as a status AMP sent
-          before the :meth:`wait_for` counts.
+          the events, eg. before :meth:`Shard.start`, as AMP sends the first events within milliseconds.
         - Console lines sent while the connection to AMP drops and reconnects are lost. To read the missed lines, call
           :meth:`Shard.get_console_history`, or open a ``"console"`` stream with ``history=True``.
 
@@ -1406,6 +1423,7 @@ class Hub:
         self,
         name: Literal["state"],
         *,
+        status: Optional[Union[ShardState, Collection[ShardState]]] = ...,
         check: Optional[Callable[[ShardStatus], bool]] = ...,
         timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
     ) -> ShardStatus: ...
@@ -1446,6 +1464,7 @@ class Hub:
         self,
         name: Literal["migration"],
         *,
+        status: Optional[Union[MigrationStatus, Collection[MigrationStatus]]] = ...,
         check: Optional[Callable[[ShardMigration], bool]] = ...,
         timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
     ) -> ShardMigration: ...
@@ -1494,6 +1513,7 @@ class Hub:
         self,
         name: Literal["task"],
         *,
+        status: Optional[Union[TaskState, Collection[TaskState]]] = ...,
         check: Optional[Callable[[RunningTask], bool]] = ...,
         timeout: Optional[float] = ...,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
     ) -> RunningTask: ...
@@ -1501,31 +1521,44 @@ class Hub:
         self,
         name: HubEvent,
         *,
+        status: Optional[Union[int, Collection[int]]] = None,
         check: Optional[Callable[[Any], bool]] = None,
         timeout: Optional[float] = None,  # noqa: ASYNC109 # `timeout` as discord.py's `wait_for` takes it
     ) -> Any:
-        """Wait for the first of this object's events of one kind that passes `check`.
+        """Wait for the first event of one kind from this shard, spire or panel that matches `status` and passes `check`.
 
         |coro|
 
-        eg. ``await shard.wait_for("state", check=lambda state: state.is_running, timeout=120)``.
+        eg. ``await shard.wait_for("state", status=ShardState.stopped, timeout=300)``.
 
-        Once the `wait_for` ends, the panel sends the leave for each join no other listener, stream or `wait_for` needs.
+        .. warning::
+            - A ``"state"`` `wait_for` made right after :meth:`Shard.start`, :meth:`Shard.stop` or :meth:`Shard.restart`
+              can end on the status from before the start, stop or restart, as AMP sends the new status a moment
+              later. Use the call's own `wait` instead, eg. ``await shard.start(wait=True)``.
+            - A `wait_for` whose `status` holds only a success waits out its `timeout`, or forever without a `timeout`,
+              when the shard, task or migration fails. Add the failure, eg. :attr:`ShardState.failed_startup`,
+              :attr:`TaskState.failed` or :attr:`MigrationStatus.failed`, then check which status came back.
 
         .. note::
-            For ``"state"`` and ``"spire_state"``, a :class:`ShardStatus` or :class:`SpireStatus` AMP sent before this
-            call counts, whether or not a hub socket was open before the call. eg. a ``"state"`` `wait_for` made once a
-            shard has reached :attr:`ShardState.stopped` after :meth:`Shard.stop` returns the stopped
-            :class:`ShardStatus` at once, if `check` passes the status.
+            A ``"state"`` `wait_for` also counts each shard's current status, read with a REST call per shard.
 
         Parameters
         ----------
         name : :class:`HubEvent`
-            The event, eg. ``"state"``.
+            The event, eg. ``"state"``. :class:`Hub` lists the events and the data each one carries.
+        status : Union[:class:`ShardState`, :class:`TaskState`, :class:`MigrationStatus`, Collection, None], optional
+            The status to wait for, or a tuple or list of statuses to wait for any of them, by default None for any
+            status.
+            - ``"state"``: a :class:`ShardState`, matched against :attr:`ShardStatus.status`.
+            - ``"task"``: a :class:`TaskState`, matched against :attr:`RunningTask.state`.
+            - ``"migration"``: a :class:`MigrationStatus`, matched against :attr:`ShardMigration.status`.
+            - Other events have no status. Use `check` for those.
         check : Union[Callable[[Any], :class:`bool`], None], optional
-            A function given each event's data, `True` for the event to wait for, by default None for the first event.
+            A function given each event's data that returns `True` for the event to wait for, by default None for the
+            first event.
+            - With `status` given, `check` sees only the events that match `status`.
         timeout : Union[:class:`float`, None], optional
-            The most seconds to wait, the join included, by default None to wait as long as it takes.
+            The most seconds to wait, the time to connect to AMP included, by default None to wait as long as it takes.
 
         Returns
         -------
@@ -1536,26 +1569,40 @@ class Hub:
         ------
         TypeError
             If this object doesn't hear the event, eg. ``"network_status"`` on a :class:`Shard`.
+        TypeError
+            If `status` is given for an event other than ``"state"``, ``"task"`` or ``"migration"``.
         ValueError
             If the panel holds another object for this shard or spire ID. Use the panel's object, eg. from
             :meth:`Panel.get_shard`.
         AMPAPIHubError
-            If AMP refuses the join for this shard or spire.
+            If AMP refuses this shard's or spire's events, eg. as the logged in user can't view the shard.
         TimeoutError
-            If no event passes `check` within `timeout` seconds.
+            If no event matches `status` and passes `check` within `timeout` seconds.
         ConnectionError
             If :meth:`Panel.stop_listening` or a logout ends the `wait_for`.
 
         """
         self._check_subscription(name=name)
-        waiter: _Waiter = _Waiter(owner=self, event=name, check=check)
+        statuses: Optional[tuple[int, ...]] = None
+        if status is not None:
+            if name not in STATUS_FIELDS:
+                msg = f"{name!r} events have no status to wait for. Use `check` instead."
+                raise TypeError(msg)
+            # One status, or any of several. The enums are all `IntEnum`, so a lone status is an `int`.
+            statuses = (status,) if isinstance(status, int) else tuple(status)
+
+        waiter: _Waiter = _Waiter(owner=self, event=name, check=check, statuses=statuses)
         panel: Panel = self._hub_panel()
         try:
             async with asyncio.timeout(timeout):
-                # Read before the `wait_for` joins: only a socket open already holds statuses worth trusting
-                holders: list[Any] = panel._status_holders(owner=self, event=name)  # pyright: ignore[reportPrivateUsage]
+                # Read before the `wait_for` joins: only a spire socket open already holds statuses worth trusting
+                holders: list[Spire] = (
+                    panel._spire_status_holders(owner=self) if name == "spire_state" else []  # pyright: ignore[reportPrivateUsage]
+                )
                 await panel._subscribe(subscription=waiter)  # pyright: ignore[reportPrivateUsage]
-                # A status AMP sent before the `wait_for` joined, eg. right after the call that caused it, counts too
+                # The current status counts too, read from AMP once the `wait_for` is listening
+                if name == "state":
+                    await panel._read_shard_states(owner=self, waiter=waiter)  # pyright: ignore[reportPrivateUsage]
                 for holder in holders:
                     if holder.state is not None:
                         waiter._put(data=holder.state)  # pyright: ignore[reportPrivateUsage]

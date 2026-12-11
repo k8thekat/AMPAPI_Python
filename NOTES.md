@@ -218,6 +218,11 @@ The design is Kat's (#3-79, `.local_data/plans/finished/hub_rework/plan.md`, "Re
   after the next login (Kat, 2026-12-05): the `Session` calls its panels' login hooks, held weakly, and each panel
   syncs its sockets and joins again.
 - A history stream sorts console lines by `seq`, as AMP's console timestamps don't follow it.
+- A `"state"` `wait_for` reads each shard's status over REST once it's listening, and counts the newer of that and the
+  held `Shard.state` (#3-83). A held status can be from before the socket last closed, and a stopped shard sends none.
+- `Shard.start`, `stop` and `restart` take `wait`, which listens before the call. A `wait_for` made after the call ended
+  on the status from before it, live on vm3 (`.local_data/plans/wait_for_status/findings.md`). A start or restart
+  counts `running_ready` or `stopped` only after another status, as a running shard keeps sending `running_ready`.
 - Live check: `.scripts/amp3/hub_check.py` (`AMP3_VM=vm3|vm4`, `AMP3_MOVE=vm5` for the moves). Offline replay of the
   3.0.4 frames: `.local_data/plans/finished/hub_rework/scripts/offline_check.py`.
 
@@ -228,6 +233,9 @@ What AMP 3.0.4 does:
   `JoinSpire` per spire) and `/hubs/tasks` (no join). There are 14 event types, and every shard event names its shard.
 - Every shard socket gets every visible shard's state, joined or not. The tasks hub sends only the tasks the logged in
   user started.
+- A running shard sends its state every 6 to 9 seconds. A stopped shard sends none, even when a socket opens.
+- A failed start can fall back to `stopped` instead of `failed_startup`, eg. a game that exits as it starts. The reason
+  (`shards.msg.agentExitedUnexpectedly`) comes in the next state, a moment after the first `stopped`.
 - A move drops the shard's joins silently (U29a), so the client joins again when the move ends.
 - Events come milliseconds after the REST reply that causes them, so a client subscribes first.
 

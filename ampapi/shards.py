@@ -20,14 +20,15 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Optional, Self
+from typing import TYPE_CHECKING, Any, Literal, Optional, Self, overload
 
-from ._enums import CloneContent, SnapshotContent, SnapshotKind
+from ._enums import CloneContent, ShardState, SnapshotContent, SnapshotKind
 from .base import Base
 from .errors import AMPAPIRequestError, AMPAPIUploadError
-from .hubs import Hub
+from .hubs import Hub, _Waiter  # pyright: ignore[reportPrivateUsage]
 from .objects import (
     ConsoleHistory,
     ScheduleExecution,
@@ -43,7 +44,7 @@ from .objects import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from ._types import (
         DownloadTicketResponse,
@@ -112,6 +113,35 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 # The web panel sends a chunked upload in 8 MiB slices.
 UPLOAD_CHUNK_SIZE: int = 8 * 1024 * 1024
+# The statuses that end a start or restart whenever they come. `running_ready` and `stopped` end one only after a move.
+START_FAILURES: frozenset[int] = frozenset(
+    (ShardState.failed_startup, ShardState.failed_install, ShardState.awaiting_user_action),
+)
+
+
+class _StartEnded:
+    """A `check` for a start or restart with `wait`, given each :class:`ShardStatus` after the call.
+
+    - A status in `START_FAILURES` ends the wait at once.
+    - `running_ready` or `stopped` ends the wait only once the shard has shown another status. A running shard sends
+      `running_ready` every 6 to 9 seconds, which can come before AMP acts on a restart. A failed start can fall back
+      to `stopped`.
+    """
+
+    moved: bool
+
+    def __init__(self) -> None:
+        self.moved = False
+
+    def __call__(self, state: ShardStatus) -> bool:
+        if state.status in START_FAILURES:
+            return True
+
+        if state.status in (ShardState.running_ready, ShardState.stopped):
+            return self.moved
+
+        self.moved = True
+        return False
 
 
 class Shard(Hub):
@@ -162,6 +192,7 @@ class Shard(Hub):
           listener, stream or `wait_for` on any object hears ``"state"`` or another shard event.
         - Once the shard socket closes, `state` keeps the last :class:`ShardStatus` the panel received, which is no
           longer current.
+        - A ``"state"`` `wait_for`, or :meth:`stop` with `wait`, also updates `state` from AMP.
         - :meth:`get_state` reads a current :class:`ShardStatus` from AMP, and leaves `state` as it is.
 
     """
@@ -877,13 +908,78 @@ class Shard(Hub):
 
         return self
 
-    async def restart(self) -> None:
+    @overload
+    async def restart(self, *, wait: Literal[False] = ..., timeout: Optional[float] = ...) -> None: ...  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
+    @overload
+    async def restart(self, *, wait: Literal[True], timeout: Optional[float] = ...) -> ShardStatus: ...  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
+    async def restart(self, *, wait: bool = False, timeout: Optional[float] = None) -> Optional[ShardStatus]:  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
         """Restart this shard's game, see :meth:`ShardModule.restart_shard`.
 
         |coro|
 
+        eg. ``state = await shard.restart(wait=True, timeout=300)``, then ``state.status``.
+
+        With `wait`, the call returns the :class:`ShardStatus` the restart ended with, which shows one of the statuses
+        :meth:`start` lists.
+
+        Parameters
+        ----------
+        wait : :class:`bool`, optional
+            `True` to return once the restart has ended, by default False to return once AMP accepts the restart.
+        timeout : Union[:class:`float`, None], optional
+            With `wait`, the most seconds to listen, by default None to listen as long as it takes.
+
+        Returns
+        -------
+        Union[:class:`ShardStatus`, None]
+            With `wait`, the status the restart ended with, otherwise `None`.
+
+        Raises
+        ------
+        TimeoutError
+            With `wait`, if the restart hasn't ended within `timeout` seconds. The game goes on restarting. Call
+            :meth:`get_state` to see how far the restart got.
+        ConnectionError
+            With `wait`, if :meth:`Panel.stop_listening` or a logout comes before the call returns. The game goes on.
+
         """
-        await self._module.restart_shard(shard_id=self.id)
+        if wait is False:
+            await self._module.restart_shard(shard_id=self.id)
+            return None
+
+        return await self._act_and_wait(
+            action=lambda: self._module.restart_shard(shard_id=self.id),
+            ended=_StartEnded(),
+            timeout=timeout,
+            read_after=False,
+        )
+
+    async def _act_and_wait(
+        self,
+        action: Callable[[], Awaitable[None]],
+        ended: Callable[[ShardStatus], bool],
+        timeout: Optional[float],  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
+        *,
+        read_after: bool,
+    ) -> ShardStatus:
+        """Listen for this shard's ``"state"`` events, run `action`, then return the first status `ended` passes.
+
+        With `read_after`, the status read from AMP after `action` counts too. A start can't count the read, as the read
+        can come before AMP sends the start's first status.
+        """
+        self._check_subscription(name="state")
+        waiter: _Waiter = _Waiter(owner=self, event="state", check=ended)
+        panel: Panel = self._hub_panel()
+        try:
+            async with asyncio.timeout(timeout):
+                await panel._subscribe(subscription=waiter)  # pyright: ignore[reportPrivateUsage]
+                await action()
+                if read_after is True:
+                    await panel._read_shard_states(owner=self, waiter=waiter)  # pyright: ignore[reportPrivateUsage]
+                return await waiter.future
+        finally:
+            # A status already in hand comes back even if the leave fails, as the leave runs in the background
+            panel._unsubscribe_soon(subscription=waiter)  # pyright: ignore[reportPrivateUsage]
 
     async def restore(self) -> ShardResponse:
         """Bring this deleted shard back, see :meth:`ShardModule.restore_shard`.
@@ -1038,13 +1134,58 @@ class Shard(Hub):
         """
         await self._module.sleep_shard(shard_id=self.id)
 
-    async def start(self) -> None:
+    @overload
+    async def start(self, *, wait: Literal[False] = ..., timeout: Optional[float] = ...) -> None: ...  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
+    @overload
+    async def start(self, *, wait: Literal[True], timeout: Optional[float] = ...) -> ShardStatus: ...  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
+    async def start(self, *, wait: bool = False, timeout: Optional[float] = None) -> Optional[ShardStatus]:  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
         """Start this shard's game, see :meth:`ShardModule.start_shard`.
 
         |coro|
 
+        eg. ``state = await shard.start(wait=True, timeout=300)``, then ``state.status``.
+
+        With `wait`, the call returns the :class:`ShardStatus` the start ended with. It's never a status AMP sent before
+        the start, which a ``"state"`` :meth:`wait_for` made after the start can return. The status shows one of:
+
+        - :attr:`ShardState.running_ready`: the game is up.
+        - :attr:`ShardState.failed_startup`, :attr:`ShardState.failed_install` or
+          :attr:`ShardState.awaiting_user_action`: the start failed, eg. for a game that was never installed.
+        - :attr:`ShardState.stopped`: the start failed and the shard went back to stopped, eg. for a game that exits as
+          it starts. The returned status may not hold the reason yet. Call :meth:`get_state` for the
+          :attr:`ShardStatus.status_code` that says why.
+
+        Parameters
+        ----------
+        wait : :class:`bool`, optional
+            `True` to return once the start has ended, by default False to return once AMP accepts the start.
+        timeout : Union[:class:`float`, None], optional
+            With `wait`, the most seconds to listen, by default None to listen as long as it takes.
+
+        Returns
+        -------
+        Union[:class:`ShardStatus`, None]
+            With `wait`, the status the start ended with, as listed above, otherwise `None`.
+
+        Raises
+        ------
+        TimeoutError
+            With `wait`, if the start hasn't ended within `timeout` seconds. The game goes on starting. Call
+            :meth:`get_state` to see how far the start got, or :meth:`stop` to end the start.
+        ConnectionError
+            With `wait`, if :meth:`Panel.stop_listening` or a logout comes before the call returns. The game goes on.
+
         """
-        await self._module.start_shard(shard_id=self.id)
+        if wait is False:
+            await self._module.start_shard(shard_id=self.id)
+            return None
+
+        return await self._act_and_wait(
+            action=lambda: self._module.start_shard(shard_id=self.id),
+            ended=_StartEnded(),
+            timeout=timeout,
+            read_after=False,
+        )
 
     async def start_file_upload(self, path: str, size: int) -> ShardUploadSessionResponse:
         """Start a chunked upload to this shard, see :meth:`ShardModule.start_shard_file_upload`.
@@ -1062,13 +1203,51 @@ class Shard(Hub):
         """
         await self._module.start_shard_migration(shard_id=self.id, target_datastore_id=target_datastore_id)
 
-    async def stop(self) -> None:
+    @overload
+    async def stop(self, *, wait: Literal[False] = ..., timeout: Optional[float] = ...) -> None: ...  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
+    @overload
+    async def stop(self, *, wait: Literal[True], timeout: Optional[float] = ...) -> ShardStatus: ...  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
+    async def stop(self, *, wait: bool = False, timeout: Optional[float] = None) -> Optional[ShardStatus]:  # noqa: ASYNC109 # `timeout` as `wait_for` takes it
         """Stop this shard's game, see :meth:`ShardModule.stop_shard`.
 
         |coro|
 
+        eg. ``await shard.stop(wait=True, timeout=300)``.
+
+        With `wait`, the call returns once the game has stopped, or at once for a stopped shard, checked with a REST
+        call.
+
+        Parameters
+        ----------
+        wait : :class:`bool`, optional
+            `True` to return once the game has stopped, by default False to return once AMP accepts the stop.
+        timeout : Union[:class:`float`, None], optional
+            With `wait`, the most seconds to listen, by default None to listen as long as it takes.
+
+        Returns
+        -------
+        Union[:class:`ShardStatus`, None]
+            With `wait`, the :class:`ShardStatus` showing :attr:`ShardState.stopped`, otherwise `None`.
+
+        Raises
+        ------
+        TimeoutError
+            With `wait`, if the game hasn't stopped within `timeout` seconds. The game goes on stopping. Call
+            :meth:`get_state` to see how far the stop got.
+        ConnectionError
+            With `wait`, if :meth:`Panel.stop_listening` or a logout comes before the call returns. The game goes on.
+
         """
-        await self._module.stop_shard(shard_id=self.id)
+        if wait is False:
+            await self._module.stop_shard(shard_id=self.id)
+            return None
+
+        return await self._act_and_wait(
+            action=lambda: self._module.stop_shard(shard_id=self.id),
+            ended=lambda state: state.status == ShardState.stopped,
+            timeout=timeout,
+            read_after=True,
+        )
 
     async def suspend(self) -> ShardResponse:
         """Suspend this shard, so it can't be started, see :meth:`ShardModule.suspend_shard`.
