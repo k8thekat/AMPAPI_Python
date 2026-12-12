@@ -23,6 +23,7 @@ from __future__ import annotations
 from enum import IntEnum, IntFlag, StrEnum
 
 __all__ = (
+    "AccountKind",
     "AuditOrigin",
     "AuditSeverity",
     "AuditSort",
@@ -43,6 +44,22 @@ __all__ = (
     "TimeFormat",
     "UserExperienceLevel",
 )
+
+
+class AccountKind(StrEnum):
+    """Whose account a user is, a `UserResponse.kind`. An account's kind never changes after AMP makes the account.
+
+    AMP sends the value as a string, eg. ``"Person"``. ``AccountKind(kind)`` turns the string into the member.
+
+    - `person`: a person's account, which logs in.
+    - `service`: a service account, for a program. A service account never logs in, and works through its access
+      tokens, see :meth:`AccountModule.create_service_account`.
+
+    .. versionadded:: 6.0.0
+    """
+
+    person = "Person"
+    service = "Service"
 
 
 class AuditOrigin(IntEnum):

@@ -65,7 +65,7 @@ if TYPE_CHECKING:
         TokenResponse,
     )
 
-__all__ = ("Session", "redact")
+__all__ = ("Session", "TokenSession", "redact")
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -181,86 +181,22 @@ def redact(value: Any, key: str = "") -> Any:
     return value
 
 
-class Session:
-    """One login to an AMP 3 panel, which a :class:`Panel` sends its calls through.
+class _SessionBase:
+    """What :class:`Session` and :class:`TokenSession` share: the request sending, the captures and the clean up.
 
-    .. code-block:: python
-
-        session = Session(url="http://192.168.1.10:8443", username="amp_username", password="amp_password")
-
-        # Leaving the block logs the `Session` out and closes it
-        async with Panel(session=session) as panel:
-            shards: list[Shard] = await panel.get_shards()
-
-    The `Session` looks after the login for every call made through it:
-
-    - Logs in on the first call that needs a session. A call that needs a session can raise :exc:`AMPAPILoginError`,
-      :exc:`AMPAPIPasskeyRequiredError` or :exc:`AMPAPIPasswordChangeRequiredError` from the login.
-    - Renews the token before the token runs out.
-    - Logs in again when AMP ends the session, eg. a logout elsewhere or an admin's force logout.
-    - Sends a request again while AMP's database or message bus is down, after 1, 2 and 4 seconds, then 8 seconds twice,
-      the way the web panel does. AMP reports the outage as a 503 with ``"session.storeUnavailable"`` or
-      ``"common.error.busUnavailable"``.
-    - Shares one login between calls made at the same time. When AMP refuses the shared login, every waiting call raises
-      the login's error, and the login isn't sent again.
-
-    .. warning::
-        The library can't repeat a login finished with :meth:`second_factor` or :meth:`complete_passkey_login`. Once AMP
-        ends that session, or the session runs out, the next call that needs a session logs in by password. When the
-        account needs a recovery code or a passkey, that password login raises :exc:`AMPAPIPasskeyRequiredError`.
-        Catch :exc:`AMPAPIPasskeyRequiredError`, then call :meth:`second_factor` with a new recovery code, or run the
-        passkey login again.
-
-    .. versionadded:: 6.0.0
-
-    Parameters
-    ----------
-    url : :class:`str`
-        The panel's URL, eg. ``"http://192.168.1.10:8443"``.
-    username : :class:`str`
-        The AMP username to log in as.
-        - Before :meth:`accept_invite` the username can be anything, eg. ``""``, as the invite's username replaces it.
-        - For :meth:`SetupModule.create_admin`, the username the panel's first admin gets.
-    password : :class:`str`
-        The password for `username`.
-        - For :meth:`SetupModule.create_admin`, the password the panel's first admin gets. The password has to pass
-        :meth:`get_password_policy`.
-    remember_me : :class:`bool`, optional
-        If a login asks for a 28 day token instead of an 8 hour token or not, by default False.
-    session : Union[:class:`ClientSession`, None], optional
-        An aiohttp `ClientSession` to send requests through, by default None.
-        - Without a `ClientSession` the `Session` makes its own `ClientSession`, which :meth:`clean_up` closes.
-        :meth:`clean_up` logs out either way.
-    capture_dir : Union[:class:`Path`, None], optional
-        A folder to save every request and AMP's reply in, redacted, for the whole run, by default None.
-        - See :meth:`capture` for what each file holds, and for capturing only part of a run.
-
-    Attributes
-    ----------
-    url : :class:`str`
-        The panel's URL, without a trailing ``/``.
-    username : :class:`str`
-        The AMP username the `Session` logs in as.
-        - The function :meth:`accept_invite` sets it to the invite's username.
-    remember_me : :class:`bool`
-        If a login asks for a 28 day token instead of an 8 hour token or not.
-
+    Each request sends `_token` as ``Authorization: Bearer``. A subclass sets `_token`, and :class:`Session` overrides
+    `_send_with_login` and :meth:`clean_up` to log in and out around the requests.
+    The `_logged_out`, `_logouts` and `_login_hooks` the hub sockets and :class:`Panel` read stay at rest on a
+    :class:`TokenSession`, which never logs out.
     """
 
     url: str
-    username: str
-    remember_me: bool
-    # The password for `username`, kept for the logins we make again. `change_expired_password` replaces it.
-    _password: str
     # The aiohttp session requests go through, made on the first request when none was handed to us.
     _session: Optional[ClientSession]
     # If we made `_session` ourselves, so `clean_up` closes it.
     _own_session: bool
-    # The current token, when it runs out, the point we renew it after, and its decoded claims, all cleared at logout.
+    # The token each request sends, a `Session`'s login token or a `TokenSession`'s access token.
     _token: Optional[str]
-    _expiration: Optional[datetime]
-    _renew_after: Optional[datetime]
-    _claims: TokenClaims
     # If `logout` ended the session, until the next login stores a token. The hub sockets end for good while it's set.
     _logged_out: bool
     # How many times `logout` has run. A hub socket that fetched a token across a logout sees the count change, and stops.
@@ -268,91 +204,35 @@ class Session:
     # Called after a login that follows a logout, eg. each `Panel`'s, to open its listeners' hub sockets again.
     # Held weakly, so the `Session` doesn't keep a panel alive.
     _login_hooks: list[weakref.WeakMethod[Callable[[], None]]]
-    # Held while logging in, so calls made at the same time share one login.
-    _login_lock: asyncio.Lock
-    # How many logins `_ensure_login` has finished, and the error the last one raised, for the calls that waited on it.
-    _login_attempts: int
-    _login_error: Optional[Exception]
     # The whole run's capture folder (`None` when off), and each open `capture` block's folder and if it's redacted.
     _capture_dir: Optional[Path]
     _capture_blocks: list[tuple[Path, bool]]
 
-    # How far through a token's lifetime we renew it, the same point AMP's web panel uses.
-    _renew_point: ClassVar[float] = 0.75
-    # How long we wait before trying a renew again after AMP refused it, eg. with a 503.
-    _renew_retry: ClassVar[timedelta] = timedelta(minutes=1)
     # The web panel tries a 503 again after each of these delays (in seconds) when AMP names one of these outages.
     _outage_codes: ClassVar[tuple[str, ...]] = ("session.storeUnavailable", "common.error.busUnavailable")
     _outage_delays: ClassVar[tuple[int, ...]] = (1, 2, 4, 8, 8)
 
-    def __init__(  # noqa: D107
-        self,
-        url: str,
-        username: str,
-        password: str,
-        *,
-        remember_me: bool = False,
-        session: Optional[ClientSession] = None,
-        capture_dir: Optional[Path] = None,
-    ) -> None:
+    def __init__(self, url: str, *, session: Optional[ClientSession] = None, capture_dir: Optional[Path] = None) -> None:
         self.url = url.rstrip("/")
-        self.username = username
-        self.remember_me = remember_me
-        self._password = password
         self._session = session
         self._own_session = session is None
         self._token = None
-        self._expiration = None
-        self._renew_after = None
-        self._claims = {}
         self._logged_out = False
         self._logouts = 0
         self._login_hooks = []
-        self._login_lock = asyncio.Lock()
-        self._login_attempts = 0
-        self._login_error = None
         self._capture_dir = capture_dir
         self._capture_blocks = []
 
-    async def __aenter__(self) -> Self:  # noqa: D105
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(  # noqa: D105
+    async def __aexit__(
         self,
         exc_type: Optional[type[BaseException]],
         exc_value: Optional[BaseException],
         traceback: Optional[TracebackType],
     ) -> None:
         await self.clean_up()
-
-    @property
-    def enrolment_only(self) -> bool:
-        """If the current session may only add a passkey (the token's ``amp:scope`` claim is ``"enrol"``).
-
-        AMP hands out an enrolment-only session when the passkey policy is ``"Required"`` and the account has no passkey
-        yet.
-        """
-        return self._claims.get("amp:scope") == "enrol"
-
-    @property
-    def expiration(self) -> Optional[datetime]:
-        """When the current token runs out, `None` when not logged in."""
-        return self._expiration
-
-    @property
-    def logged_in(self) -> bool:
-        """If the `Session` holds a token that hasn't run out yet."""
-        return self._expiration is not None and datetime.now(tz=UTC) < self._expiration
-
-    @property
-    def session_id(self) -> Optional[str]:
-        """AMP's ID for the current session (the token's `sid` claim), which stays the same across renewals."""
-        return self._claims.get("sid")
-
-    @property
-    def user_id(self) -> Optional[str]:
-        """The logged in user's ID, the same as `ProfileResponse.id`."""
-        return self._claims.get("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")
 
     def _write_capture(
         self,
@@ -572,6 +452,316 @@ class Session:
             )
             await asyncio.sleep(delay=delay)
 
+    async def _send_with_login(
+        self,
+        method: str,
+        path: str,
+        data: Optional[Union[Mapping[str, Any], list[Any], bytes]] = None,
+        *,
+        files: Optional[Mapping[str, bytes]] = None,
+        parameters: Optional[QueryParameters] = None,
+        raw_bytes: bool = False,
+        use_token: bool = True,
+        setup_code: Optional[str] = None,
+    ) -> tuple[int, Any]:
+        """Send a request with the token we hold, and never log in. :class:`Session` overrides it to log in first."""
+        status, _authenticate_header, body = await self._send(
+            method=method,
+            path=path,
+            data=data,
+            files=files,
+            parameters=parameters,
+            raw_bytes=raw_bytes,
+            use_token=use_token,
+            setup_code=setup_code,
+        )
+        return status, body
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        data: Optional[Union[Mapping[str, Any], list[Any], bytes]] = None,
+        *,
+        files: Optional[Mapping[str, bytes]] = None,
+        parameters: Optional[QueryParameters] = None,
+        raw_bytes: bool = False,
+        use_token: bool = True,
+        setup_code: Optional[str] = None,
+    ) -> Any:
+        """Send a request with `_send_with_login`, raising for an error status.
+
+        The session's own calls, and every module's calls through `Base._request`, go this way. The parameters are
+        `Base._request`'s. Only :class:`SetupModule`'s calls send `setup_code` (see `_send`).
+
+        Returns
+        -------
+        Any
+            The decoded JSON body, `None` for an empty one (a 204), the text of a body that isn't JSON, or the bytes
+            with `raw_bytes`.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            If AMP answers with an error status, or is still down after the last outage delay.
+        AMPAPILoginError
+            If a login the request needed was refused.
+        AMPAPIPasskeyRequiredError
+            If a login the request needed asks for a second factor.
+        AMPAPIPasswordChangeRequiredError
+            If a login the request needed asks for a new password first.
+        ValueError
+            If `setup_code` is empty or only whitespace. Nothing is sent.
+
+        """
+        status, body = await self._send_with_login(
+            method=method,
+            path=path,
+            data=data,
+            files=files,
+            parameters=parameters,
+            raw_bytes=raw_bytes,
+            use_token=use_token,
+            setup_code=setup_code,
+        )
+        if not 200 <= status < 300:
+            raise AMPAPIRequestError(status=status, method=method, path=path, data=body)
+
+        return body
+
+    @contextmanager
+    def capture(self, path: Path, *, redact: bool = True) -> Generator[None]:
+        """Save every request the session sends, and AMP's reply, as a JSON file in `path` while the block runs.
+
+        Every call through the session is captured, logins, renewals and error replies included, from any task that
+        uses the session while the block runs.
+
+        - Each file holds the request: method, path, query parameters, headers and body.
+        - Each file holds the reply: status, the headers worth keeping and body.
+        - A binary reply, such as a download, is kept as its content type and length only.
+        - Each file is named from the method, the path with each GUID as ``{id}``, then the UTC time to the
+          microsecond, eg. ``GET_api_shards_{id}_state_2026-11-13_21-52-07.123456.json``. A route's files sort in
+          time order, and a file already in `path` is never written over.
+
+        A capture that fails to write is logged as a warning, and the call carries on. While the block runs, the
+        `capture_dir` the session was made with, and any outer :meth:`capture` block, still get every reply too.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        path : :class:`Path`
+            The folder to save the captures in.
+            - The folder is made when missing.
+        redact : :class:`bool`, optional
+            If secrets and public IP addresses are hidden in the captures or not, by default True.
+            - See :func:`redact` for what is hidden.
+            - With `False` the files hold your password and tokens as sent.
+
+        Yields
+        ------
+        None
+            Nothing, the captures go to `path`.
+
+        """
+        block: tuple[Path, bool] = (path, redact)
+        self._capture_blocks.append(block)
+        try:
+            yield
+        finally:
+            self._capture_blocks.remove(block)
+
+    async def clean_up(self) -> None:
+        """Close the aiohttp `ClientSession` if the session made it.
+
+        |coro|
+
+        A :class:`TokenSession` sends nothing to AMP here, so the access token keeps working. A :class:`Session` logs
+        out first, see :meth:`Session.clean_up`.
+
+        """
+        if self._own_session is True and self._session is not None:
+            await self._session.close()
+            self._session = None
+
+    async def get_capabilities(self, origin: Optional[str] = None) -> CapabilitiesResponse:
+        """Get which login methods the panel offers, such as passkeys.
+
+        |coro|
+
+        Endpoint: ``GET /api/auth/capabilities``
+
+        This call needs no login.
+
+        Parameters
+        ----------
+        origin : Union[:class:`str`, None], optional
+            The origin to judge the passkey status for, eg. ``"https://amp.example.com"``, by default None.
+            - Without it, AMP judges from the scheme and host the request arrived with. Behind a proxy AMP doesn't
+              trust, those are the proxy's.
+
+        Returns
+        -------
+        :class:`CapabilitiesResponse`
+            The panel's passkey status and policy.
+
+        """
+        parameters: Optional[dict[str, str]] = {"origin": origin} if origin is not None else None
+        return await self._request(method="GET", path="/api/auth/capabilities", parameters=parameters, use_token=False)
+
+    async def get_hub_token(self) -> HubTokenResponse:
+        """Get a short lived token for AMP's SignalR hub, which is where live events come from.
+
+        |coro|
+
+        Endpoint: ``POST /api/auth/hub-token``
+
+        Returns
+        -------
+        :class:`HubTokenResponse`
+            The hub token, which lasts about 60 seconds.
+
+        """
+        return await self._request(method="POST", path="/api/auth/hub-token", data={})
+
+
+class Session(_SessionBase):
+    """One login to an AMP 3 panel, which a :class:`Panel` sends its calls through.
+
+    .. code-block:: python
+
+        session = Session(url="http://192.168.1.10:8443", username="amp_username", password="amp_password")
+
+        # Leaving the block logs the `Session` out and closes it
+        async with Panel(session=session) as panel:
+            shards: list[Shard] = await panel.get_shards()
+
+    The `Session` looks after the login for every call made through it:
+
+    - Logs in on the first call that needs a session. A call that needs a session can raise :exc:`AMPAPILoginError`,
+      :exc:`AMPAPIPasskeyRequiredError` or :exc:`AMPAPIPasswordChangeRequiredError` from the login.
+    - Renews the token before the token runs out.
+    - Logs in again when AMP ends the session, eg. a logout elsewhere or an admin's force logout.
+    - Sends a request again while AMP's database or message bus is down, after 1, 2 and 4 seconds, then 8 seconds twice,
+      the way the web panel does. AMP reports the outage as a 503 with ``"session.storeUnavailable"`` or
+      ``"common.error.busUnavailable"``.
+    - Shares one login between calls made at the same time. When AMP refuses the shared login, every waiting call raises
+      the login's error, and the login isn't sent again.
+
+    To send an AMP access token instead of a login, use a :class:`TokenSession`.
+
+    .. warning::
+        The library can't repeat a login finished with :meth:`second_factor` or :meth:`complete_passkey_login`. Once AMP
+        ends that session, or the session runs out, the next call that needs a session logs in by password. When the
+        account needs a recovery code or a passkey, that password login raises :exc:`AMPAPIPasskeyRequiredError`.
+        Catch :exc:`AMPAPIPasskeyRequiredError`, then call :meth:`second_factor` with a new recovery code, or run the
+        passkey login again.
+
+    .. versionadded:: 6.0.0
+
+    Parameters
+    ----------
+    url : :class:`str`
+        The panel's URL, eg. ``"http://192.168.1.10:8443"``.
+    username : :class:`str`
+        The AMP username to log in as.
+        - Before :meth:`accept_invite` the username can be anything, eg. ``""``, as the invite's username replaces it.
+        - For :meth:`SetupModule.create_admin`, the username the panel's first admin gets.
+    password : :class:`str`
+        The password for `username`.
+        - For :meth:`SetupModule.create_admin`, the password the panel's first admin gets. The password has to pass
+        :meth:`get_password_policy`.
+    remember_me : :class:`bool`, optional
+        If a login asks for a 28 day token instead of an 8 hour token or not, by default False.
+    session : Union[:class:`ClientSession`, None], optional
+        An aiohttp `ClientSession` to send requests through, by default None.
+        - Without a `ClientSession` the `Session` makes its own `ClientSession`, which :meth:`clean_up` closes.
+        :meth:`clean_up` logs out either way.
+    capture_dir : Union[:class:`Path`, None], optional
+        A folder to save every request and AMP's reply in, redacted, for the whole run, by default None.
+        - See :meth:`capture` for what each file holds, and for capturing only part of a run.
+
+    Attributes
+    ----------
+    url : :class:`str`
+        The panel's URL, without a trailing ``/``.
+    username : :class:`str`
+        The AMP username the `Session` logs in as.
+        - The function :meth:`accept_invite` sets it to the invite's username.
+    remember_me : :class:`bool`
+        If a login asks for a 28 day token instead of an 8 hour token or not.
+
+    """
+
+    username: str
+    remember_me: bool
+    # The password for `username`, kept for the logins we make again. `change_expired_password` replaces it.
+    _password: str
+    # When the current token runs out, the point we renew it after, and its decoded claims, all cleared at logout.
+    _expiration: Optional[datetime]
+    _renew_after: Optional[datetime]
+    _claims: TokenClaims
+    # Held while logging in, so calls made at the same time share one login.
+    _login_lock: asyncio.Lock
+    # How many logins `_ensure_login` has finished, and the error the last one raised, for the calls that waited on it.
+    _login_attempts: int
+    _login_error: Optional[Exception]
+
+    # How far through a token's lifetime we renew it, the same point AMP's web panel uses.
+    _renew_point: ClassVar[float] = 0.75
+    # How long we wait before trying a renew again after AMP refused it, eg. with a 503.
+    _renew_retry: ClassVar[timedelta] = timedelta(minutes=1)
+
+    def __init__(  # noqa: D107
+        self,
+        url: str,
+        username: str,
+        password: str,
+        *,
+        remember_me: bool = False,
+        session: Optional[ClientSession] = None,
+        capture_dir: Optional[Path] = None,
+    ) -> None:
+        super().__init__(url=url, session=session, capture_dir=capture_dir)
+        self.username = username
+        self.remember_me = remember_me
+        self._password = password
+        self._expiration = None
+        self._renew_after = None
+        self._claims = {}
+        self._login_lock = asyncio.Lock()
+        self._login_attempts = 0
+        self._login_error = None
+
+    @property
+    def enrolment_only(self) -> bool:
+        """If the current session may only add a passkey (the token's ``amp:scope`` claim is ``"enrol"``).
+
+        AMP hands out an enrolment-only session when the passkey policy is ``"Required"`` and the account has no passkey
+        yet.
+        """
+        return self._claims.get("amp:scope") == "enrol"
+
+    @property
+    def expiration(self) -> Optional[datetime]:
+        """When the current token runs out, `None` when not logged in."""
+        return self._expiration
+
+    @property
+    def logged_in(self) -> bool:
+        """If the `Session` holds a token that hasn't run out yet."""
+        return self._expiration is not None and datetime.now(tz=UTC) < self._expiration
+
+    @property
+    def session_id(self) -> Optional[str]:
+        """AMP's ID for the current session (the token's `sid` claim), which stays the same across renewals."""
+        return self._claims.get("sid")
+
+    @property
+    def user_id(self) -> Optional[str]:
+        """The logged in user's ID, the same as `ProfileResponse.id`."""
+        return self._claims.get("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")
+
     def _store_token(self, data: TokenResponse) -> TokenResponse:
         """Keep a new token, and work out when to renew it. A login after a logout runs the `_login_hooks` too."""
         now: datetime = datetime.now(tz=UTC)
@@ -780,58 +970,6 @@ class Session:
 
         return status, body
 
-    async def _request(
-        self,
-        method: str,
-        path: str,
-        data: Optional[Union[Mapping[str, Any], list[Any], bytes]] = None,
-        *,
-        files: Optional[Mapping[str, bytes]] = None,
-        parameters: Optional[QueryParameters] = None,
-        raw_bytes: bool = False,
-        use_token: bool = True,
-        setup_code: Optional[str] = None,
-    ) -> Any:
-        """Send a request with `_send_with_login`, raising for an error status.
-
-        The `Session`'s own calls, and every module's calls through `Base._request`, go this way. The parameters are
-        `Base._request`'s. Only :class:`SetupModule`'s calls send `setup_code` (see `_send`).
-
-        Returns
-        -------
-        Any
-            The decoded JSON body, `None` for an empty one (a 204), the text of a body that isn't JSON, or the bytes
-            with `raw_bytes`.
-
-        Raises
-        ------
-        AMPAPIRequestError
-            If AMP answers with an error status, or is still down after the last outage delay.
-        AMPAPILoginError
-            If a login the request needed was refused.
-        AMPAPIPasskeyRequiredError
-            If a login the request needed asks for a second factor.
-        AMPAPIPasswordChangeRequiredError
-            If a login the request needed asks for a new password first.
-        ValueError
-            If `setup_code` is empty or only whitespace. Nothing is sent.
-
-        """
-        status, body = await self._send_with_login(
-            method=method,
-            path=path,
-            data=data,
-            files=files,
-            parameters=parameters,
-            raw_bytes=raw_bytes,
-            use_token=use_token,
-            setup_code=setup_code,
-        )
-        if not 200 <= status < 300:
-            raise AMPAPIRequestError(status=status, method=method, path=path, data=body)
-
-        return body
-
     async def accept_invite(
         self,
         token: str,
@@ -1000,48 +1138,6 @@ class Session:
         """
         await self._request(method="POST", path="/api/auth/passkey/abandon", data={"flowId": flow_id}, use_token=False)
 
-    @contextmanager
-    def capture(self, path: Path, *, redact: bool = True) -> Generator[None]:
-        """Save every request the `Session` sends, and AMP's reply, as a JSON file in `path` while the block runs.
-
-        Every call through the `Session` is captured, logins, renewals and error replies included, from any task that
-        uses the `Session` while the block runs.
-
-        - Each file holds the request: method, path, query parameters, headers and body.
-        - Each file holds the reply: status, the headers worth keeping and body.
-        - A binary reply, such as a download, is kept as its content type and length only.
-        - Each file is named from the method, the path with each GUID as ``{id}``, then the UTC time to the
-          microsecond, eg. ``GET_api_shards_{id}_state_2026-11-13_21-52-07.123456.json``. A route's files sort in
-          time order, and a file already in `path` is never written over.
-
-        A capture that fails to write is logged as a warning, and the call carries on. While the block runs, the
-        `capture_dir` the `Session` was made with, and any outer :meth:`capture` block, still get every reply too.
-
-        .. versionadded:: 6.0.0
-
-        Parameters
-        ----------
-        path : :class:`Path`
-            The folder to save the captures in.
-            - The folder is made when missing.
-        redact : :class:`bool`, optional
-            If secrets and public IP addresses are hidden in the captures or not, by default True.
-            - See :func:`redact` for what is hidden.
-            - With `False` the files hold your password and tokens as sent.
-
-        Yields
-        ------
-        None
-            Nothing, the captures go to `path`.
-
-        """
-        block: tuple[Path, bool] = (path, redact)
-        self._capture_blocks.append(block)
-        try:
-            yield
-        finally:
-            self._capture_blocks.remove(block)
-
     async def change_expired_password(self, new_password: str) -> TokenResponse:
         """Change the password when AMP asks for a new password at login, which logs the `Session` in.
 
@@ -1092,49 +1188,7 @@ class Session:
         except (AMPAPIRequestError, ClientError, TimeoutError) as error:
             LOGGER.warning("<%s.%s> | Logout failed, closing anyway | Error: %r", __class__.__name__, "clean_up", error)
         finally:
-            if self._own_session is True and self._session is not None:
-                await self._session.close()
-                self._session = None
-
-    async def get_capabilities(self, origin: Optional[str] = None) -> CapabilitiesResponse:
-        """Get which login methods the panel offers, such as passkeys.
-
-        |coro|
-
-        Endpoint: ``GET /api/auth/capabilities``
-
-        This call needs no login.
-
-        Parameters
-        ----------
-        origin : Union[:class:`str`, None], optional
-            The origin to judge the passkey status for, eg. ``"https://amp.example.com"``, by default None.
-            - Without it, AMP judges from the scheme and host the request arrived with. Behind a proxy AMP doesn't
-              trust, those are the proxy's.
-
-        Returns
-        -------
-        :class:`CapabilitiesResponse`
-            The panel's passkey status and policy.
-
-        """
-        parameters: Optional[dict[str, str]] = {"origin": origin} if origin is not None else None
-        return await self._request(method="GET", path="/api/auth/capabilities", parameters=parameters, use_token=False)
-
-    async def get_hub_token(self) -> HubTokenResponse:
-        """Get a short lived token for AMP's SignalR hub, which is where live events come from.
-
-        |coro|
-
-        Endpoint: ``POST /api/auth/hub-token``
-
-        Returns
-        -------
-        :class:`HubTokenResponse`
-            The hub token, which lasts about 60 seconds.
-
-        """
-        return await self._request(method="POST", path="/api/auth/hub-token", data={})
+            await super().clean_up()
 
     async def get_password_policy(self) -> PasswordPolicyResponse:
         """Get the rules a new password has to pass.
@@ -1372,3 +1426,72 @@ class Session:
         data: SecondFactorRequest = {"username": self.username, "password": self._password, "code": code, "rememberMe": self.remember_me}
         body: LoginResponse = await self._request(method="POST", path="/api/auth/login/second-factor", data=data, use_token=False)
         return await self._login_result(data=body)
+
+
+class TokenSession(_SessionBase):
+    """A session on an AMP 3 panel from an AMP access token, which a :class:`Panel` sends its calls through.
+
+    .. code-block:: python
+
+        session = TokenSession(url="http://192.168.1.10:8443", token="amp_access_token")
+
+        # Leaving the block closes the `TokenSession`, and the token keeps working
+        async with Panel(session=session) as panel:
+            shards: list[Shard] = await panel.get_shards()
+
+    The `TokenSession` sends the token with each call that needs a session. Each call acts as the token's account:
+
+    - A personal access token acts as the user who made the token, see :meth:`AccountModule.create_access_token`.
+    - A service account's token acts as the service account, see :meth:`AccountModule.create_user_token`.
+
+    Make the token in AMP's web panel, or with :meth:`AccountModule.create_access_token` or
+    :meth:`AccountModule.create_user_token` through a :class:`Session`. A `TokenSession` can't make, list or revoke
+    access tokens, its own token included.
+
+    The `TokenSession` never logs in, renews or logs out. The token works until the token expires or is revoked.
+    The `TokenSession` sends a request again while AMP's database or message bus is down, as a :class:`Session` does.
+    Hub sockets and live events work through a `TokenSession` too.
+
+    .. note::
+        AMP refuses some calls from an access token, eg. the calls for invites, passkeys, SSH keys and access tokens.
+        Each of those calls says so in a note, and raises :exc:`AMPAPITokenSessionError` before anything is sent.
+
+    .. warning::
+        Once the token is revoked or expired, every call that needs a session raises :exc:`AMPAPIRequestError` with
+        `status` 401. The `TokenSession` doesn't log in again. Make a new token and a new `TokenSession`.
+        AMP closes the hub sockets too, and each `stream` and `wait_for` waiting on them raises the same error.
+
+    .. versionadded:: 6.0.0
+
+    Parameters
+    ----------
+    url : :class:`str`
+        The panel's URL, eg. ``"http://192.168.1.10:8443"``.
+    token : :class:`str`
+        The access token's `secret`, sent as ``Authorization: Bearer <token>``.
+        - AMP shows the `secret` only in the reply that made the token.
+    session : Union[:class:`ClientSession`, None], optional
+        An aiohttp `ClientSession` to send requests through, by default None.
+        - Without a `ClientSession` the `TokenSession` makes its own `ClientSession`, which :meth:`clean_up` closes.
+    capture_dir : Union[:class:`Path`, None], optional
+        A folder to save every request and AMP's reply in, redacted, for the whole run, by default None.
+        - See :meth:`capture` for what each file holds, and for capturing only part of a run.
+        - The redacted captures blank the `Authorization` header, so the token isn't saved.
+
+    Attributes
+    ----------
+    url : :class:`str`
+        The panel's URL, without a trailing ``/``.
+
+    """
+
+    def __init__(  # noqa: D107
+        self,
+        url: str,
+        token: str,
+        *,
+        session: Optional[ClientSession] = None,
+        capture_dir: Optional[Path] = None,
+    ) -> None:
+        super().__init__(url=url, session=session, capture_dir=capture_dir)
+        self._token = token

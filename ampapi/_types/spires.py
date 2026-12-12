@@ -119,9 +119,13 @@ class DatastoreUsage(TypedDict):
     """One datastore's disk use, from :attr:`SpireUsageResponse.datastores`."""
 
     datastoreId: str
-    totalUsedMb: int
-    driveFreeMb: int
-    driveTotalMb: int
+    totalUsedBytes: int
+    """The disk space all the folders in the datastore take, in bytes.
+    - Each folder is counted, a shard's or an orphan's alike, as `shards` lists them."""
+    driveFreeBytes: int
+    "The free space on the drive the datastore's folder is on, in bytes."
+    driveTotalBytes: int
+    "The size of the drive the datastore's folder is on, in bytes."
     shards: list[ShardUsage]
     # TODO: Check against a live capture; typed from AMP 3.0.2's OpenAPI `DatastoreUsage` alone (#3-65).
     # Every capture has it `None`: no system agent has refused a datastore on the test VMs.
@@ -136,15 +140,15 @@ class DeletedShardPurgeResponse(TypedDict):
     "How many shards the spire started purging, 0 when there's no shard to purge."
 
 
-# TODO: Check against a live capture; typed from AMP 3.0.4's OpenAPI `HiddenDeletedShards` alone (#3-75).
+# TODO: Check against a live capture. Typed from AMP 3.0.5's OpenAPI `HiddenDeletedShards` alone (#3-75, #3-84).
 # It needs a deleted shard the logged in user can't view. The captures were all read as the admin, with `hiddenDeleted` empty.
 class HiddenDeletedShards(TypedDict):
     """The deleted shards of one datastore the logged in user can't view, from :attr:`SpireUsageResponse.hiddenDeleted`."""
 
     datastoreId: str
     count: int
-    sizeMb: int
-    "The disk space the shards take, in MB as the spire's usage scan measures it."
+    sizeBytes: int
+    "The disk space the shards take, in bytes as the spire's usage scan measures it."
 
 
 class PortClaimFreePorts(TypedDict):

@@ -1325,8 +1325,10 @@ class Snapshot(AMPObject[SnapshotData]):
       sets `archive_unavailable` back to `False` by itself."""
     created_at: str
     created_by_user_id: str
-    size_mb: int
-    uncompressed_mb: int
+    size_bytes: int
+    "The size of the snapshot's zip on disk, in bytes."
+    uncompressed_bytes: int
+    "The size of the files the snapshot captured before compression, in bytes."
     file_count: int
     owner_spire_id: str
     run_id: str
@@ -1528,3 +1530,17 @@ class TaskPrincipal(AMPObject[Principal]):
     on_behalf_of_user_display_name: Optional[str]
     system_source: Optional[str]
     """The part of AMP that acted, eg. ``"Auth"``, ``"Reconciler"`` or ``"SpireHost"``, when `kind` is 1."""
+    access_token_id: Optional[str]
+    """The ID of the access token the action came through, `None` for an action not taken by token.
+    - The actor is still `user_id`, the account the token acts as."""
+    access_token_name: Optional[str]
+    "The access token's name when the action was taken, `None` for an action not taken by token."
+    access_token_minted_by: Optional[str]
+    "The ID of the user who made the access token, `None` for an action not taken by token."
+    access_token_minted_by_name: Optional[str]
+    """The username of the user who made the access token, as it was when the token was made.
+    - `None` for an action not taken by token."""
+    service_account: bool
+    """If `user_id` was a service account when the action was taken or not.
+    - A service account's action over SFTP with an SSH key carries no access token, so only `service_account` shows
+      the action was a service account's."""

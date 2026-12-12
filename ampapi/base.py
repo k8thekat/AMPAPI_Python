@@ -20,11 +20,15 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 from __future__ import annotations
 
+import functools
 import logging
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Concatenate, Optional, Union
+
+from .errors import AMPAPITokenSessionError
+from .session import TokenSession
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Coroutine, Mapping
 
     from ._types import QueryParameters
     from .session import Session
@@ -35,20 +39,22 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class Base:
-    """The root of every `...Module` mixin, holding the :class:`Session` their calls go through.
+    """The root of every `...Module` mixin, holding the :class:`Session` or :class:`TokenSession` their calls go through.
 
     .. versionadded:: 6.0.0
 
     Parameters
     ----------
-    session : :class:`Session`
-        The session to send calls through. It logs in on the first call that needs it.
+    session : Union[:class:`Session`, :class:`TokenSession`]
+        The session to send calls through.
+        - A :class:`Session` logs in on the first call that needs a login.
+        - A :class:`TokenSession` sends its access token, and never logs in.
 
     """
 
-    session: Session
+    session: Union[Session, TokenSession]
 
-    def __init__(self, session: Session) -> None:  # noqa: D107
+    def __init__(self, session: Union[Session, TokenSession]) -> None:  # noqa: D107
         self.session = session
 
     @staticmethod
@@ -78,10 +84,10 @@ class Base:
         use_token: bool = True,
         setup_code: Optional[str] = None,
     ) -> Any:
-        """Send a call through our :class:`Session`, raising for an error status.
+        """Send a call through our :class:`Session` or :class:`TokenSession`, raising for an error status.
 
-        The session logs in when the call needs it, and waits out a panel outage the way the web panel does: a 503
-        whose `code` says AMP's database (``"session.storeUnavailable"``) or message bus
+        A :class:`Session` logs in when the call needs it. Both kinds wait out a panel outage the way the web panel does:
+        a 503 whose `code` says AMP's database (``"session.storeUnavailable"``) or message bus
         (``"common.error.busUnavailable"``) is down is sent again after 1, 2 and 4 seconds, then 8 seconds twice.
 
         Parameters
@@ -140,3 +146,35 @@ class Base:
             use_token=use_token,
             setup_code=setup_code,
         )
+
+
+def session_only[ModuleT: Base, **ParamT, ReturnT](
+    func: Callable[Concatenate[ModuleT, ParamT], Coroutine[Any, Any, ReturnT]],
+) -> Callable[Concatenate[ModuleT, ParamT], Coroutine[Any, Any, ReturnT]]:
+    """Mark a module's call as one AMP refuses from an access token.
+
+    Through a :class:`TokenSession` the call raises :exc:`AMPAPITokenSessionError`, and nothing is sent. Through a
+    :class:`Session` the call runs as it is. The call keeps its own signature and docstring.
+
+    .. versionadded:: 6.0.0
+
+    Parameters
+    ----------
+    func : Callable[..., Coroutine[Any, Any, Any]]
+        The module's call, an ``async def`` method of a :class:`Base` subclass.
+
+    Returns
+    -------
+    Callable[..., Coroutine[Any, Any, Any]]
+        The call, with the check for a :class:`TokenSession` in front.
+
+    """
+
+    @functools.wraps(wrapped=func)
+    async def call(self: ModuleT, /, *args: ParamT.args, **kwargs: ParamT.kwargs) -> ReturnT:
+        # AMP answers a token with 403 `auth.error.tokenBoundary`, so we refuse the call before it goes out
+        if isinstance(self.session, TokenSession):
+            raise AMPAPITokenSessionError(call=func.__name__)
+        return await func(self, *args, **kwargs)
+
+    return call

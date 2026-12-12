@@ -32,7 +32,14 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, Self, Union,
 from aiohttp import ClientError, WSMsgType
 
 from ._enums import MigrationStatus
-from .errors import AMPAPIHubError, AMPAPILoginError, AMPAPIPanelVersionError, AMPAPIPasskeyRequiredError, AMPAPIPasswordChangeRequiredError
+from .errors import (
+    AMPAPIHubError,
+    AMPAPILoginError,
+    AMPAPIPanelVersionError,
+    AMPAPIPasskeyRequiredError,
+    AMPAPIPasswordChangeRequiredError,
+    AMPAPIRequestError,
+)
 from .objects import (
     AMPObject,
     ConsoleLine,
@@ -57,7 +64,7 @@ if TYPE_CHECKING:
 
     from ._enums import ShardState, TaskState
     from .panel import Panel
-    from .session import Session
+    from .session import Session, TokenSession
     from .spires import Spire
 
 __all__ = (
@@ -159,7 +166,7 @@ class HubConnection:
 
     The :class:`Panel` makes and runs each hub socket, see :class:`Hub`.
 
-    - The socket connects with a hub token from the :class:`Session`.
+    - The socket connects with a hub token from the panel's :class:`Session` or :class:`TokenSession`.
     - The socket sends each join the socket holds again on each connect.
     - The socket connects again after a drop, until :meth:`stop` or a logout.
 
@@ -176,7 +183,7 @@ class HubConnection:
     Parameters
     ----------
     panel : :class:`Panel`
-        The panel the socket logs in through and hands its events to.
+        The panel the socket gets its hub token through and hands its events to.
 
     Attributes
     ----------
@@ -186,7 +193,7 @@ class HubConnection:
         The joins this socket holds, sent again on each connect, eg. ``[("JoinShard", [tenant_id, shard_id])]``.
     panel : :class:`Panel`
         The panel this connection belongs to.
-    session : :class:`Session`
+    session : Union[:class:`Session`, :class:`TokenSession`]
         The panel's session.
 
     """
@@ -194,7 +201,7 @@ class HubConnection:
     hub: ClassVar[str]
     joins: list[tuple[str, list[Any]]]
     panel: Panel
-    session: Session
+    session: Union[Session, TokenSession]
     # The open WebSocket, `None` before the first connect.
     _socket: Optional[ClientWebSocketResponse]
     # The task reading the open socket's frames, done once the socket closes.
@@ -496,6 +503,29 @@ class HubConnection:
                 # AMP refused the handshake, a join method, or the login the hub token needs. A retry won't change that.
                 LOGGER.error(
                     "<%s.%s> | Hub closed, AMP refused it | Hub: %s | Error: %s",
+                    __class__.__name__,
+                    "_reconnect_loop",
+                    self.hub,
+                    error,
+                )
+                self.panel._hub_ended(hub=self.hub, error=error)  # pyright: ignore[reportPrivateUsage]
+                break
+            except AMPAPIRequestError as error:
+                # A 401 for the hub token means a revoked or expired access token. A retry gets the same 401.
+                if error.status != 401:
+                    LOGGER.warning(
+                        "<%s.%s> | Failed to connect again after %s seconds | Hub: %s | Error: %r",
+                        __class__.__name__,
+                        "_reconnect_loop",
+                        delay,
+                        self.hub,
+                        error,
+                    )
+                    self._reader = None
+                    continue
+
+                LOGGER.error(
+                    "<%s.%s> | Hub closed, AMP refused the session | Hub: %s | Error: %s",
                     __class__.__name__,
                     "_reconnect_loop",
                     self.hub,
@@ -1171,23 +1201,23 @@ class Hub:
 
     Parameters
     ----------
-    session : :class:`Session`
-        The session the panel's hub sockets log in through.
+    session : Union[:class:`Session`, :class:`TokenSession`]
+        The session the panel's hub sockets get their hub tokens through.
 
     Attributes
     ----------
-    session : :class:`Session`
-        The session the panel's hub sockets log in through.
+    session : Union[:class:`Session`, :class:`TokenSession`]
+        The session the panel's hub sockets get their hub tokens through.
 
     """
 
-    session: Session
+    session: Union[Session, TokenSession]
     # Which objects' column of `EVENTS` this class is.
     _level: ClassVar[Level]
     # The listeners, streams and `wait_for` calls attached to this object.
     _subscriptions: list[_Subscription]
 
-    def __init__(self, session: Session) -> None:  # noqa: D107
+    def __init__(self, session: Union[Session, TokenSession]) -> None:  # noqa: D107
         self.session = session
         self._subscriptions = []
 

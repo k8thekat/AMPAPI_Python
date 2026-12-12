@@ -54,6 +54,7 @@ __all__: tuple[str, ...] = (
     "ScheduleTrigger",
     "ScheduleWithheld",
     "SettingCandidate",
+    "SftpHostKeyFingerprint",
     "ShardAddress",
     "ShardAgentResponse",
     "ShardAppConfig",
@@ -512,6 +513,15 @@ class SettingCandidate(TypedDict):
     """What the web panel shows, eg. ``"26.3"``."""
     fields: dict[str, str]
     "More about the value, eg. its download `url`."
+
+
+class SftpHostKeyFingerprint(TypedDict):
+    """One of a spire's SSH host keys, from :attr:`ShardSFTPResponse.hostKeys`."""
+
+    keyType: str
+    """The key's type as SSH names it, eg. ``"ssh-ed25519"`` or ``"ecdsa-sha2-nistp384"``."""
+    fingerprint: str
+    """The key's SHA256 fingerprint as SSH clients print it, eg. ``"SHA256:..."``."""
 
 
 class ShardAddress(TypedDict):
@@ -1129,8 +1139,10 @@ class ShardSFTPResponse(TypedDict):
     port: int
     userName: str
     folder: str
-    hostKeyFingerprint: Optional[str]
-    "The spire's SSH host key, to check on the first connect, `None` for a shard on another spire than the panel's."
+    hostKeys: list[SftpHostKeyFingerprint]
+    """The SSH host keys of the shard's spire, to check on the first connect.
+    - Empty for a shard on another spire than the spire whose API answered the call.
+    - AMP doesn't share a spire's host keys with the other spires."""
     hasKeys: bool
     "If the logged in user has an SSH key added, see :meth:`AccountModule.add_ssh_key`."
 
@@ -1246,7 +1258,8 @@ class ShardUsage(TypedDict):
     shardId: str
     name: str
     "The shard's folder name in the datastore."
-    sizeMb: int
+    sizeBytes: int
+    "The disk space the folder takes, in bytes."
     deleted: bool
     deletedAt: Optional[str]
     displayName: str
@@ -1280,8 +1293,10 @@ class SnapshotData(TypedDict):
     archiveUnavailable: bool
     createdAt: str
     createdByUserId: str
-    sizeMb: int
-    uncompressedMb: int
+    sizeBytes: int
+    "The size of the snapshot's zip on disk, in bytes."
+    uncompressedBytes: int
+    "The size of the files the snapshot captured before compression, in bytes."
     fileCount: int
     ownerSpireId: str
     runId: str

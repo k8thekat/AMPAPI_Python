@@ -102,7 +102,7 @@ if TYPE_CHECKING:
         SpireIPOptionResponse,
     )
     from .panel import Panel
-    from .session import Session
+    from .session import Session, TokenSession
 
 __all__ = (
     "Shard",
@@ -183,7 +183,7 @@ class Shard(Hub):
     data : :class:`ShardResponse`
         The data response as AMP sent it, when this object was made.
         - The panel brings `data` up to date each time the panel hands this object out again.
-    session : :class:`Session`
+    session : :class:`Session` | :class:`TokenSession`
         The panel's session.
     state : Union[:class:`ShardStatus`, None]
         The latest :class:`ShardStatus` from a ``"state"`` event, `None` until the first ``"state"`` event for the shard
@@ -201,7 +201,7 @@ class Shard(Hub):
     data: ShardResponse
     display_name: str
     id: str
-    session: Session
+    session: Session | TokenSession
     state: Optional[ShardStatus]
     # _module: ShardModule
     _module: Panel

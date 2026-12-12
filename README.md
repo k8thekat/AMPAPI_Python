@@ -10,7 +10,7 @@ CubeCoders AMP 3 API wrapper in Python.
 
 ![Version](https://img.shields.io/pypi/v/cc-ampapi?label=PyPI&include_prereleases)
 
-> **This is the AMP 3 beta, `6.0.0b8`.** It is built against AMP 3's preview builds, tested on AMP 3.0.0 to 3.0.4, and only talks to AMP 3.
+> **This is the AMP 3 beta, `6.0.0b8`.** It is built against AMP 3's preview builds, tested on AMP 3.0.0 to 3.0.5, and only talks to AMP 3.
 > For AMP 2, use the 5.x releases, which keep supporting it. A plain `pip install cc-ampapi` never picks up this beta.
 >
 > A version named in the docs, eg. "AMP 3.0.0", is AMP's version. The library's own version is `ampapi.__version__`.
@@ -37,6 +37,7 @@ CubeCoders AMP 3 API wrapper in Python.
   - It waits out a short AMP outage the way the web panel does.
   - It takes a recovery code when the account needs a second factor.
   - Calls that wait on the same login share one attempt. When that login fails, every waiting call raises its error.
+- `TokenSession` sends an AMP access token instead of a login, see [Access tokens](#access-tokens).
 - `Panel` groups every API area (accounts, analytics, audit, credentials, enrolments, networking, platform, shards, spires, tasks and templates) in one object.
 - Taking an invite needs no account yet: make a `Session` with any username, eg. `""`, and the password you want, then call `session.accept_invite(...)`. It logs in as the new account.
 - `Shard` and `Spire` objects carry the calls that act on them, eg. `await shard.start()`.
@@ -119,6 +120,30 @@ See [samples](./samples) for scripts you can run against your own panel. Each on
 - `files.py`: list, upload, read, download and delete a shard's files.
 - `live_events.py`: listeners, a stream and a `wait_for`, until Ctrl+C.
 - `discord_cog.py`: a discord.py cog that posts each change of a shard's `ShardStatus.status` to a channel.
+
+### Access tokens
+
+---
+
+From AMP 3.0.5 a script can use an access token instead of a username and password. Hand the token to a `TokenSession`, and the `Panel` works as it does with a `Session`:
+
+```py
+from ampapi import Panel, Shard, TokenSession
+
+
+async def main() -> None:
+    # A personal access token from `panel.create_access_token(...)`, or a service account's from `panel.create_user_token(...)`.
+    session = TokenSession(url="http://192.168.1.10:8443", token="amp_access_token")
+
+    async with Panel(session=session) as panel:
+        shards: list[Shard] = await panel.get_shards()
+```
+
+- A personal access token acts as the user who made the token. A service account's token acts as the service account.
+- A `TokenSession` never logs in, renews or logs out. Leaving the block closes the `TokenSession`, and the token keeps working until it expires or is revoked.
+- AMP refuses some calls from an access token: invites, passkeys, recovery codes, login sessions, SSH keys, password changes and the access token calls themselves. Through a `TokenSession` those calls raise `AMPAPITokenSessionError` before anything is sent, and each call's docstring says so.
+- A revoked or expired token makes each call raise `AMPAPIRequestError` with `status` 401.
+- AMP shows a token's secret once, in the reply that made the token. Keep the secret out of your code, eg. in an `.env` file.
 
 ### Live events
 

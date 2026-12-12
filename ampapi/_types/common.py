@@ -74,6 +74,20 @@ class Principal(TypedDict):
     onBehalfOfUserDisplayName: Optional[str]
     systemSource: Optional[str]
     """The part of AMP that did it, eg. ``"Auth"`` or ``"Reconciler"``, when `kind` is 1."""
+    accessTokenId: Optional[str]
+    """The ID of the access token the action came through, `None` for an action not taken by token.
+    - The actor is still `userId`, the account the token acts as."""
+    accessTokenName: Optional[str]
+    "The access token's name when the action was taken, `None` for an action not taken by token."
+    accessTokenMintedBy: Optional[str]
+    "The ID of the user who made the access token, `None` for an action not taken by token."
+    accessTokenMintedByName: Optional[str]
+    """The username of the user who made the access token, as it was when the token was made.
+    - `None` for an action not taken by token."""
+    serviceAccount: bool
+    """If `userId` was a service account when the action was taken or not.
+    - A service account's action over SFTP with an SSH key carries no access token, so only `serviceAccount` shows
+      the action was a service account's."""
 
 
 class ProblemDetailsResponse(TypedDict):

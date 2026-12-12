@@ -26,7 +26,7 @@ import time
 import weakref
 
 # from typing import TYPE_CHECKING, ClassVar, Optional, Self
-from typing import TYPE_CHECKING, Any, ClassVar, Optional, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Self, Union
 
 from aiohttp import ClientError
 
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     )
     from .hubs import _Subscription, _Waiter  # pyright: ignore[reportPrivateUsage]
     from .objects import ConsoleHistory, ConsoleLine, RunningTask, ShardStatus, SpireStatus
-    from .session import Session
+    from .session import Session, TokenSession
 
 __all__ = ("Panel",)
 
@@ -92,9 +92,9 @@ class Panel(
 ):
     """An AMP 3 panel, with every call this library wraps.
 
-    The calls come from the `...Module` classes the panel is built from, and each call logs in through the
-    :class:`Session` when it needs to. The calls over all of the panel's shards or spires are the panel's own, eg.
-    :meth:`get_shards`.
+    The calls come from the `...Module` classes the panel is built from, and each call goes through the panel's
+    :class:`Session` or :class:`TokenSession`. The calls over all of the panel's shards or spires are the panel's own,
+    eg. :meth:`get_shards`.
 
     The panel keeps the shard and spire objects it hands out, one object for each ID, so
     ``panel.get_shard(shard_id=...)`` gives back the same object each time, with its `data` and `display_name` brought
@@ -104,17 +104,22 @@ class Panel(
     opens the hub sockets and sends the joins.
 
     .. note::
-        Any call that needs a session logs in first when it has to, so it can raise :exc:`AMPAPILoginError`,
-        :exc:`AMPAPIPasskeyRequiredError` or :exc:`AMPAPIPasswordChangeRequiredError` from that login.
-        See :class:`Session`.
+        Through a :class:`Session`, any call that needs a session logs in first when it has to, so it can raise
+        :exc:`AMPAPILoginError`, :exc:`AMPAPIPasskeyRequiredError` or :exc:`AMPAPIPasswordChangeRequiredError` from that
+        login. See :class:`Session`.
+
+    .. note::
+        Through a :class:`TokenSession`, a call AMP refuses from an access token raises :exc:`AMPAPITokenSessionError`.
+        Each of those calls says so in a note. See :class:`TokenSession`.
 
     .. versionadded:: 6.0.0
 
     Parameters
     ----------
-    session : :class:`Session`
-        The `Session` to send calls through.
-        - Leaving an ``async with`` block, or calling :meth:`clean_up`, logs the `Session` out and closes the `Session`.
+    session : Union[:class:`Session`, :class:`TokenSession`]
+        The session to send calls through.
+        - Leaving an ``async with`` block, or calling :meth:`clean_up`, closes the session.
+        - A `Session` logs out first. A `TokenSession` sends nothing, and its token keeps working.
     shard_class : type[:class:`Shard`], optional
         The class the panel makes its shards from, eg. a subclass of your own, by default :class:`Shard`.
     spire_class : type[:class:`Spire`], optional
@@ -150,7 +155,7 @@ class Panel(
 
     def __init__(  # noqa: D107
         self,
-        session: Session,
+        session: Union[Session, TokenSession],
         *,
         shard_class: type[Shard] = Shard,
         spire_class: type[Spire] = Spire,
@@ -183,11 +188,14 @@ class Panel(
         await self.clean_up()
 
     async def clean_up(self) -> None:
-        """Stop listening, then log out and close the session, as :meth:`Session.clean_up` does.
+        """Stop listening, then close the session with the session's own `clean_up`.
 
         |coro|
 
-        Endpoint: ``POST /api/auth/logout``
+        Endpoint: ``POST /api/auth/logout`` for a :class:`Session`
+
+        - A :class:`Session` logs out, then closes, see :meth:`Session.clean_up`.
+        - A :class:`TokenSession` sends nothing, and its access token keeps working.
 
         """
         await self.stop_listening()

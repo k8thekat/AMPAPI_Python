@@ -22,15 +22,20 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
-from .base import Base
+from .base import Base, session_only
 from .objects import Preferences
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from ._types import (
+        AccessTokenRequest,
+        AccessTokenResponse,
+        AccountTokenResponse,
+        CreatedAccessTokenResponse,
+        CreatedAccountTokenResponse,
         DeletedUserResponse,
         InviteRequest,
         InviteResponse,
@@ -50,12 +55,15 @@ if TYPE_CHECKING:
         RoleRequest,
         RoleResponse,
         RoleUpdateRequest,
+        ServiceAccountCreateRequest,
+        ServiceAccountTokenExpiryResponse,
         SSHKeyRequest,
         SSHKeyResponse,
         UserCreateRequest,
         UserResponse,
         UserUpdateRequest,
     )
+    from .session import Session
 
 __all__ = ("AccountModule",)
 
@@ -63,7 +71,7 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class AccountModule(Base):
-    """The calls for users, roles, invites and the logged in user's own profile.
+    """The calls for users, service accounts, roles, invites, access tokens and the logged in user's own profile.
 
     Taking an invite needs no account yet, so it's :meth:`Session.accept_invite`.
 
@@ -95,12 +103,16 @@ class AccountModule(Base):
         result: dict[str, Any] = await self._request(method="POST", path=f"/api/users/me/preferences/favourites/{template_slug}")
         return Preferences.from_data(data=result)
 
+    @session_only
     async def add_ssh_key(self, key: str, label: Optional[str] = None, *, expires_at: Optional[str] = None) -> SSHKeyResponse:
         """Add an SSH key to the logged in user's account, for SFTP.
 
         |coro|
 
         Endpoint: ``POST /api/profile/sshkeys``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -130,6 +142,65 @@ class AccountModule(Base):
         data: SSHKeyRequest = {"key": key, "label": label, "expiresAt": expires_at}
         return await self._request(method="POST", path="/api/profile/sshkeys", data=data)
 
+    @session_only
+    async def add_user_ssh_key(
+        self,
+        user_id: str,
+        key: str,
+        label: Optional[str] = None,
+        *,
+        expires_at: Optional[str] = None,
+    ) -> SSHKeyResponse:
+        """Add an SSH key to a service account, for SFTP.
+
+        |coro|
+
+        Endpoint: ``POST /api/users/{user_id}/sshkeys``
+
+        The service account reaches SFTP as its file permissions allow. A person adds an SSH key with :meth:`add_ssh_key`,
+        logged in as that person.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        user_id : :class:`str`
+            The service account's ID.
+        key : :class:`str`
+            The public key line, eg. ``"ssh-ed25519 AAAA... deploy"``.
+        label : Union[:class:`str`, None], optional
+            A name for the key, by default None.
+            - Without a label AMP names the key after the key line's comment, eg. ``"deploy"``.
+            - A key line with no comment is named after its key type, eg. ``"ssh-ed25519"``.
+        expires_at : Union[:class:`str`, None], optional
+            When the key stops working, ISO 8601 like ``"2027-01-01T00:00:00Z"``, by default None.
+            - Without an expiry the key never runs out.
+
+        Returns
+        -------
+        :class:`SSHKeyResponse`
+            The key AMP added.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If the user is a person `sshKeys.error.personNotManaged`.\n
+            **400** - If AMP can't read the key `sshKeys.error.badEncoding`.\n
+            **400** - If `expires_at` is in the past `sshKeys.error.expiryPast`.\n
+            **403** - If the logged in user lacks the users-edit capability, from AMP's docs and not seen live.\n
+            **403** - If the service account holds a permission the logged in user doesn't hold, from AMP's docs and not
+            seen live. The error names each permission the logged in user lacks.\n
+            **404** - If there's no user with that ID.\n
+            **409** - If the key is already on this account or another account `sshKeys.error.alreadyRegistered`.
+
+        """
+        data: SSHKeyRequest = {"key": key, "label": label, "expiresAt": expires_at}
+        return await self._request(method="POST", path=f"/api/users/{user_id}/sshkeys", data=data)
+
+    @session_only
     async def begin_passkey_registration(self) -> PasskeyFlowResponse:
         """Start adding a passkey to the logged in user's account.
 
@@ -143,6 +214,9 @@ class AccountModule(Base):
         .. note::
             Passkeys only work through the panel's public HTTPS address, so the session's `url` has to be that address.
             :meth:`Session.get_capabilities` reads ``"Eligible"`` in `passkeyStatus` there.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -161,6 +235,7 @@ class AccountModule(Base):
         """
         return await self._request(method="POST", path="/api/profile/passkeys/register/begin", data={})
 
+    @session_only
     async def complete_passkey_registration(
         self,
         flow_id: str,
@@ -176,6 +251,9 @@ class AccountModule(Base):
 
         When the `Session` is enrolment-only (see :attr:`Session.enrolment_only`), AMP replaces its enrolment-only token
         with a full token, which the `Session` keeps.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -206,9 +284,12 @@ class AccountModule(Base):
 
         # AMP swaps an enrolment-only session for a full session here, so we keep the new token
         if result["session"] is not None:
-            self.session._store_token(data=result["session"])  # pyright: ignore[reportPrivateUsage]
+            # Only a `Session` gets past `session_only`
+            session: Session = cast("Session", self.session)
+            session._store_token(data=result["session"])  # pyright: ignore[reportPrivateUsage]
         return result
 
+    @session_only
     async def change_password(self, current_password: str, new_password: str) -> None:
         """Change the logged in user's password.
 
@@ -222,6 +303,9 @@ class AccountModule(Base):
         - AMP also ends the logged in user's SFTP connections to this spire.
         - A forced password change on the account is cleared.
         - The password's age starts again, for `passwordExpires`.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -240,8 +324,54 @@ class AccountModule(Base):
         """
         data: PasswordChangeRequest = {"currentPassword": current_password, "newPassword": new_password}
         await self._request(method="POST", path="/api/profile/password", data=data)
-        self.session._keep_password(password=new_password)  # pyright: ignore[reportPrivateUsage]
+        # Only a `Session` gets past `session_only`
+        session: Session = cast("Session", self.session)
+        session._keep_password(password=new_password)  # pyright: ignore[reportPrivateUsage]
 
+    @session_only
+    async def create_access_token(self, name: str, expires_in_days: int) -> CreatedAccessTokenResponse:
+        """Make a personal access token for the logged in user, for a :class:`TokenSession`.
+
+        |coro|
+
+        Endpoint: ``POST /api/profile/tokens``
+
+        The token acts as the logged in user, with the logged in user's permissions at each call.
+        :meth:`revoke_access_token` stops the token working before it expires.
+
+        .. warning::
+            AMP shows the token's `secret` in this reply only. Anyone holding the secret acts as the logged in user. Keep
+            the secret as safe as a password.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        name : :class:`str`
+            What the token is for, at most 64 characters once AMP trims it.
+        expires_in_days : :class:`int`
+            How many days the token works for, from 1 to 365.
+
+        Returns
+        -------
+        :class:`CreatedAccessTokenResponse`
+            The new token, and the `secret` to hand to :class:`TokenSession`.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If `name` is empty `accessTokens.error.nameRequired`.\n
+            **400** - If `name` is longer than 64 characters `accessTokens.error.nameTooLong`.\n
+            **400** - If `expires_in_days` is outside 1 to 365 `accessTokens.error.expiryOutOfRange`.
+
+        """
+        data: AccessTokenRequest = {"name": name, "expiresInDays": expires_in_days}
+        return await self._request(method="POST", path="/api/profile/tokens", data=data)
+
+    @session_only
     async def create_invite(
         self,
         user_name: str,
@@ -255,6 +385,9 @@ class AccountModule(Base):
         |coro|
 
         Endpoint: ``POST /api/invites``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -320,6 +453,61 @@ class AccountModule(Base):
         data: RoleRequest = {"name": name, "description": description, "permissions": permissions}
         return await self._request(method="POST", path="/api/roles", data=data)
 
+    async def create_service_account(
+        self,
+        user_name: str,
+        *,
+        display_name: Optional[str] = None,
+        role_ids: Optional[list[str]] = None,
+    ) -> UserResponse:
+        """Make a service account, a user for a program, which never logs in.
+
+        |coro|
+
+        Endpoint: ``POST /api/users/service-accounts``
+
+        A service account has no password and no email address. A program acts as the service account through an
+        access token from :meth:`create_user_token`, sent with a :class:`TokenSession`.
+
+        - The service account's `kind` is ``"Service"``, see :class:`AccountKind`.
+        - The logged in user becomes the service account's `createdBy`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        user_name : :class:`str`
+            The service account's username.
+        display_name : Union[:class:`str`, None], optional
+            The service account's display name, by default None.
+        role_ids : Union[list[:class:`str`], None], optional
+            The roles to give the service account, by default None for no roles.
+            - AMP drops an ID that matches no role, without an error.
+            - A service account can't hold a permission that starts with a wildcard, eg. ``">"`` or ``"*.audit.read"``.
+
+        Returns
+        -------
+        :class:`UserResponse`
+            The new service account.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If `user_name` is empty `users.error.usernameRequired`.\n
+            **400** - If a user already has `user_name` `users.error.usernameTaken`.\n
+            **400** - If a role in `role_ids` grants a permission that starts with a wildcard, from AMP's docs and not
+            seen live.\n
+            **403** - If the logged in user lacks the users-create capability, from AMP's docs and not seen live.\n
+            **403** - If the logged in user lacks the roles-assign capability and `role_ids` names a role, from AMP's docs
+            and not seen live.\n
+            **403** - If a role in `role_ids` carries a permission the logged in user doesn't hold, from AMP's docs and
+            not seen live.
+
+        """
+        data: ServiceAccountCreateRequest = {"userName": user_name, "displayName": display_name, "roleIds": role_ids}
+        return await self._request(method="POST", path="/api/users/service-accounts", data=data)
+
+    @session_only
     async def create_user(
         self,
         user_name: str,
@@ -336,6 +524,9 @@ class AccountModule(Base):
         |coro|
 
         Endpoint: ``POST /api/users``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -382,6 +573,61 @@ class AccountModule(Base):
 
         return await self._request(method="POST", path="/api/users", data=data)
 
+    @session_only
+    async def create_user_token(self, user_id: str, name: str, expires_in_days: int) -> CreatedAccountTokenResponse:
+        """Make an access token for a service account, for a :class:`TokenSession`.
+
+        |coro|
+
+        Endpoint: ``POST /api/users/{user_id}/tokens``
+
+        The token acts as the service account, with the service account's permissions at each call. A person makes a
+        personal access token with :meth:`create_access_token`, logged in as that person.
+
+        - The logged in user becomes the token's `mintedBy`.
+        - If the logged in user later loses one of the service account's permissions, AMP revokes the token.
+        - If the logged in user is deleted, AMP revokes the token too.
+        - :meth:`revoke_user_token` stops the token working before it expires.
+
+        .. warning::
+            AMP shows the token's `secret` in this reply only. Anyone holding the secret acts as the service account.
+            Keep the secret as safe as a password.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        user_id : :class:`str`
+            The service account's ID.
+        name : :class:`str`
+            What the token is for, at most 64 characters once AMP trims it.
+        expires_in_days : :class:`int`
+            How many days the token works for, from 1 to 365.
+
+        Returns
+        -------
+        :class:`CreatedAccountTokenResponse`
+            The new token, and the `secret` to hand to :class:`TokenSession`.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If the user is a person `accessTokens.error.personNotMintable`.\n
+            **400** - If `name` is empty `accessTokens.error.nameRequired`.\n
+            **400** - If `name` is longer than 64 characters, from AMP's docs and not seen live.\n
+            **400** - If `expires_in_days` is outside 1 to 365 `accessTokens.error.expiryOutOfRange`.\n
+            **403** - If the logged in user lacks the users-edit capability, from AMP's docs and not seen live.\n
+            **403** - If the service account holds a permission the logged in user doesn't hold, from AMP's docs and not
+            seen live. The error names each permission the logged in user lacks.\n
+            **404** - If there's no user with that ID.
+
+        """
+        data: AccessTokenRequest = {"name": name, "expiresInDays": expires_in_days}
+        return await self._request(method="POST", path=f"/api/users/{user_id}/tokens", data=data)
+
     async def delete_favourite(self, template_slug: str) -> Preferences:
         """Take a template out of the logged in user's favourites.
 
@@ -405,12 +651,16 @@ class AccountModule(Base):
         result: dict[str, Any] = await self._request(method="DELETE", path=f"/api/users/me/preferences/favourites/{template_slug}")
         return Preferences.from_data(data=result)
 
+    @session_only
     async def delete_invite(self, invite_id: str) -> None:
         """Revoke an invite, so its code stops working.
 
         |coro|
 
         Endpoint: ``DELETE /api/invites/{invite_id}``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -420,12 +670,16 @@ class AccountModule(Base):
         """
         await self._request(method="DELETE", path=f"/api/invites/{invite_id}")
 
+    @session_only
     async def delete_other_profile_sessions(self) -> RevokedSessionsResponse:
         """End every session of the logged in user except this session.
 
         |coro|
 
         Endpoint: ``DELETE /api/profile/sessions/others``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -435,6 +689,7 @@ class AccountModule(Base):
         """
         return await self._request(method="DELETE", path="/api/profile/sessions/others")
 
+    @session_only
     async def delete_passkey(self, passkey_id: str) -> None:
         """Remove one of the logged in user's passkeys.
 
@@ -444,6 +699,9 @@ class AccountModule(Base):
 
         AMP wants a recent proof of the password to remove a passkey. If AMP answers
         ``"auth.error.recentProofRequired"``, call :meth:`Session.reauth`, then try again.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -460,12 +718,16 @@ class AccountModule(Base):
         """
         await self._request(method="DELETE", path=f"/api/profile/passkeys/{passkey_id}")
 
+    @session_only
     async def delete_profile_session(self, session_id: str) -> None:
         """End one of the logged in user's sessions.
 
         |coro|
 
         Endpoint: ``DELETE /api/profile/sessions/{session_id}``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -502,6 +764,7 @@ class AccountModule(Base):
         """
         await self._request(method="DELETE", path=f"/api/roles/{role_id}")
 
+    @session_only
     async def delete_ssh_key(self, ssh_key_id: str) -> None:
         """Remove one of the logged in user's SSH keys.
 
@@ -510,6 +773,9 @@ class AccountModule(Base):
         Endpoint: ``DELETE /api/profile/sshkeys/{ssh_key_id}``
 
         AMP ends any SFTP session the key opened.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -551,6 +817,42 @@ class AccountModule(Base):
         """
         return await self._request(method="DELETE", path=f"/api/users/{user_id}")
 
+    @session_only
+    async def delete_user_ssh_key(self, user_id: str, ssh_key_id: str) -> None:
+        """Remove one of a service account's SSH keys.
+
+        |coro|
+
+        Endpoint: ``DELETE /api/users/{user_id}/sshkeys/{ssh_key_id}``
+
+        AMP ends any SFTP session the key opened.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        user_id : :class:`str`
+            The service account's ID.
+        ssh_key_id : :class:`str`
+            The key's `id` from :meth:`get_user_ssh_keys`.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If the user is a person `sshKeys.error.personNotManaged`.\n
+            **403** - If the logged in user lacks the users-edit capability, from AMP's docs and not seen live.\n
+            **403** - If the service account holds a permission the logged in user doesn't hold, from AMP's docs and not
+            seen live.\n
+            **404** - If there's no user with that ID.\n
+            **404** - If the service account has no key with that ID.
+
+        """
+        await self._request(method="DELETE", path=f"/api/users/{user_id}/sshkeys/{ssh_key_id}")
+
+    @session_only
     async def generate_recovery_codes(self) -> RecoveryCodesResponse:
         """Make a new set of recovery codes for the logged in account, for :meth:`Session.second_factor`.
 
@@ -564,6 +866,9 @@ class AccountModule(Base):
         .. warning::
             AMP never shows the codes again, so keep them somewhere safe. The new set replaces the old set.
 
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
         Returns
         -------
         :class:`RecoveryCodesResponse`
@@ -572,12 +877,38 @@ class AccountModule(Base):
         """
         return await self._request(method="POST", path="/api/profile/recovery-codes", data={})
 
+    @session_only
+    async def get_access_tokens(self) -> list[AccessTokenResponse]:
+        """Get the logged in user's personal access tokens.
+
+        |coro|
+
+        Endpoint: ``GET /api/profile/tokens``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Returns
+        -------
+        list[:class:`AccessTokenResponse`]
+            The tokens, newest first, without their secrets. An expired token is listed until :meth:`revoke_access_token`
+            removes it.
+
+        """
+        return await self._request(method="GET", path="/api/profile/tokens")
+
+    @session_only
     async def get_invites(self) -> list[InviteResponse]:
         """Get the invites, pending and accepted.
 
         |coro|
 
         Endpoint: ``GET /api/invites``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -587,12 +918,16 @@ class AccountModule(Base):
         """
         return await self._request(method="GET", path="/api/invites")
 
+    @session_only
     async def get_passkeys(self) -> list[PasskeyResponse]:
         """Get the logged in user's passkeys.
 
         |coro|
 
         Endpoint: ``GET /api/profile/passkeys``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -648,12 +983,16 @@ class AccountModule(Base):
         """
         return await self._request(method="GET", path="/api/profile")
 
+    @session_only
     async def get_profile_sessions(self) -> list[ProfileSessionResponse]:
         """Get the logged in user's sessions, this session included.
 
         |coro|
 
         Endpoint: ``GET /api/profile/sessions``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -663,12 +1002,16 @@ class AccountModule(Base):
         """
         return await self._request(method="GET", path="/api/profile/sessions")
 
+    @session_only
     async def get_recovery_codes_status(self) -> RecoveryCodesStatusResponse:
         """Get how many of the logged in account's recovery codes are left.
 
         |coro|
 
         Endpoint: ``GET /api/profile/recovery-codes``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -719,12 +1062,16 @@ class AccountModule(Base):
         """
         return await self._request(method="GET", path="/api/roles")
 
+    @session_only
     async def get_ssh_keys(self) -> list[SSHKeyResponse]:
         """Get the logged in user's SSH keys.
 
         |coro|
 
         Endpoint: ``GET /api/profile/sshkeys``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -733,6 +1080,39 @@ class AccountModule(Base):
 
         """
         return await self._request(method="GET", path="/api/profile/sshkeys")
+
+    @session_only
+    async def get_token_expiry(self) -> list[ServiceAccountTokenExpiryResponse]:
+        """Get when each service account's next access token expires.
+
+        |coro|
+
+        Endpoint: ``GET /api/users/token-expiry``
+
+        The web panel's user list marks a service account whose tokens run out soon from this call.
+
+        - A service account is listed only when the logged in user holds every permission the service account holds.
+        - A service account is listed only while the service account has a token that still works.
+        - A person's tokens are never listed.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Returns
+        -------
+        list[:class:`ServiceAccountTokenExpiryResponse`]
+            One entry for each service account listed, with the date the service account's next working token
+            expires.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **403** - If the logged in user lacks the users-edit capability, from AMP's docs and not seen live.
+
+        """
+        return await self._request(method="GET", path="/api/users/token-expiry")
 
     async def get_user(self, user_id: str) -> UserResponse:
         """Get one user.
@@ -769,6 +1149,78 @@ class AccountModule(Base):
         """
         return await self._request(method="GET", path="/api/users")
 
+    @session_only
+    async def get_user_ssh_keys(self, user_id: str) -> list[SSHKeyResponse]:
+        """Get a service account's SSH keys.
+
+        |coro|
+
+        Endpoint: ``GET /api/users/{user_id}/sshkeys``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        user_id : :class:`str`
+            The service account's ID.
+
+        Returns
+        -------
+        list[:class:`SSHKeyResponse`]
+            The keys, newest first.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **400** - If the user is a person `sshKeys.error.personNotManaged`.\n
+            **403** - If the logged in user lacks the users-edit capability, from AMP's docs and not seen live.\n
+            **403** - If the service account holds a permission the logged in user doesn't hold, from AMP's docs and not
+            seen live.\n
+            **404** - If there's no user with that ID.
+
+        """
+        return await self._request(method="GET", path=f"/api/users/{user_id}/sshkeys")
+
+    @session_only
+    async def get_user_tokens(self, user_id: str) -> list[AccountTokenResponse]:
+        """Get a user's access tokens, for a service account or a person.
+
+        |coro|
+
+        Endpoint: ``GET /api/users/{user_id}/tokens``
+
+        The logged in user has to hold every permission the user holds.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        user_id : :class:`str`
+            The user's ID.
+
+        Returns
+        -------
+        list[:class:`AccountTokenResponse`]
+            The tokens, newest first, without their secrets. An expired token, or a token AMP revoked in place, is listed
+            until :meth:`revoke_user_token` removes it.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **403** - If the logged in user lacks the users-edit capability, from AMP's docs and not seen live.\n
+            **403** - If the user holds a permission the logged in user doesn't hold, from AMP's docs and not seen live.\n
+            **404** - If there's no user with that ID.
+
+        """
+        return await self._request(method="GET", path=f"/api/users/{user_id}/tokens")
+
+    @session_only
     async def logout_user(self, user_id: str) -> None:
         """End every session of a user.
 
@@ -779,6 +1231,9 @@ class AccountModule(Base):
         Ending the logged in user's sessions ends this session too, so the next call logs in again.
         The user can log straight back in.
 
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
         Parameters
         ----------
         user_id : :class:`str`
@@ -787,6 +1242,7 @@ class AccountModule(Base):
         """
         await self._request(method="POST", path=f"/api/users/{user_id}/logout", data={})
 
+    @session_only
     async def rearm_invite(self, invite_id: str, expires_in_hours: Optional[int] = None) -> InviteTokenResponse:
         """Give an invite a new code, which stops the old code from working.
 
@@ -795,6 +1251,9 @@ class AccountModule(Base):
         Endpoint: ``POST /api/invites/{invite_id}/rearm``
 
         The logged in user becomes the invite's creator.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -821,6 +1280,7 @@ class AccountModule(Base):
         data: Optional[dict[str, int]] = None if expires_in_hours is None else {"expiresInHours": expires_in_hours}
         return await self._request(method="POST", path=f"/api/invites/{invite_id}/rearm", data=data)
 
+    @session_only
     async def reset_user_password(self, user_id: str, new_password: str) -> None:
         """Set a user's password, which ends every session they have.
 
@@ -834,6 +1294,9 @@ class AccountModule(Base):
         - If the user must change their password at the next login, that requirement stays, so the new password can be
           temporary.
 
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
         Parameters
         ----------
         user_id : :class:`str`
@@ -844,15 +1307,86 @@ class AccountModule(Base):
         """
         await self._request(method="POST", path=f"/api/users/{user_id}/reset-password", data={"newPassword": new_password})
 
-        if user_id == self.session.user_id:
-            self.session._keep_password(password=new_password)  # pyright: ignore[reportPrivateUsage]
+        # Only a `Session` gets past `session_only`
+        session: Session = cast("Session", self.session)
+        if user_id == session.user_id:
+            session._keep_password(password=new_password)  # pyright: ignore[reportPrivateUsage]
 
+    @session_only
+    async def revoke_access_token(self, token_id: str) -> None:
+        """Revoke one of the logged in user's personal access tokens.
+
+        |coro|
+
+        Endpoint: ``DELETE /api/profile/tokens/{token_id}``
+
+        AMP refuses the token from the next call on, and takes the token off :meth:`get_access_tokens`. An expired token
+        is removed the same way.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        token_id : :class:`str`
+            The token's `id` from :meth:`get_access_tokens`.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **404** - If the logged in user has no token with that ID.
+
+        """
+        await self._request(method="DELETE", path=f"/api/profile/tokens/{token_id}")
+
+    @session_only
+    async def revoke_user_token(self, user_id: str, token_id: str) -> None:
+        """Revoke one of a user's access tokens.
+
+        |coro|
+
+        Endpoint: ``DELETE /api/users/{user_id}/tokens/{token_id}``
+
+        AMP refuses the token from the next call on, and takes the token off :meth:`get_user_tokens`. An expired token,
+        or a token AMP revoked by itself, eg. after the token's maker was deleted, is removed the same way.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
+
+        .. versionadded:: 6.0.0
+
+        Parameters
+        ----------
+        user_id : :class:`str`
+            The user's ID.
+        token_id : :class:`str`
+            The token's `id` from :meth:`get_user_tokens`.
+
+        Raises
+        ------
+        AMPAPIRequestError
+            **403** - If the logged in user lacks the users-edit capability, from AMP's docs and not seen live.\n
+            **403** - If the user holds a permission the logged in user doesn't hold, from AMP's docs and not seen live.\n
+            **404** - If there's no user with that ID.\n
+            **404** - If the user has no token with that ID.\n
+            **503** - If AMP couldn't write the revoke to its audit log, from AMP's docs and not seen live. The token
+            keeps working.
+
+        """
+        await self._request(method="DELETE", path=f"/api/users/{user_id}/tokens/{token_id}")
+
+    @session_only
     async def set_passkey_name(self, passkey_id: str, name: str) -> None:
         """Rename one of the logged in user's passkeys.
 
         |coro|
 
         Endpoint: ``PATCH /api/profile/passkeys/{passkey_id}``
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -1002,6 +1536,8 @@ class AccountModule(Base):
         ------
         AMPAPIRequestError
             **400** - If another role already has `name` `access.error.roleNameTaken`.\n
+            **400** - If `permissions` adds a grant starting with a wildcard, eg. ``">"`` or ``"*.audit.read"``, to a
+            role a service account belongs to, from AMP's docs and not seen live.\n
             **403** - If the change adds or removes a permission the logged in user doesn't hold, from AMP's docs and
             not seen live.\n
             **404** - If there's no role with that ID.\n
@@ -1066,6 +1602,12 @@ class AccountModule(Base):
         Raises
         ------
         AMPAPIRequestError
+            **400** - If the change turns on a password setting, or gives an email, for a service account, from AMP's
+            docs and not seen live.\n
+            **400** - If `role_ids` gives a service account a role with a grant starting with a wildcard, eg. ``">"``,
+            from AMP's docs and not seen live.\n
+            **403** - If the call comes through a :class:`TokenSession` and changes `suspended`, `password_expires` or
+            `require_password_change`, from AMP's docs and not seen live.\n
             **404** - If there's no user with that ID.\n
             **409** - If the change would take permissions away from the logged in user, from AMP's docs and not seen
             live.

@@ -21,12 +21,13 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
-from .base import Base
+from .base import Base, session_only
 
 if TYPE_CHECKING:
     from ._types import BusExpandResponse, SetupAdminRequest, SetupNetworkResponse, SetupProvisionStatusResponse, TokenResponse
+    from .session import Session
 
 __all__ = ("SetupModule",)
 
@@ -96,6 +97,7 @@ class SetupModule(Base):
         """
         await self._request(method="GET", path="/api/auth/setup/code", use_token=False, setup_code=code)
 
+    @session_only
     async def create_admin(self, code: str, email: str) -> TokenResponse:
         """Make the panel's first admin, which logs the `Session` in as the admin.
 
@@ -122,6 +124,9 @@ class SetupModule(Base):
             - During the lockout AMP refuses every setup code from the caller's IP address for about 15 minutes, the right
               setup code included.
             - The library never sends a refused setup code again. Don't retry a refused setup code in a loop either.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Parameters
         ----------
@@ -155,17 +160,20 @@ class SetupModule(Base):
             If `code` is empty or only whitespace. Nothing is sent.
 
         """
+        # Only a `Session` gets past `session_only`
+        session: Session = cast("Session", self.session)
         data: SetupAdminRequest = {
-            "username": self.session.username,
+            "username": session.username,
             "email": email,
-            "password": self.session._password,  # pyright: ignore[reportPrivateUsage]
+            "password": session._password,  # pyright: ignore[reportPrivateUsage]
         }
         body: TokenResponse = await self._request(method="POST", path="/api/auth/setup/admin", data=data, use_token=False, setup_code=code)
-        LOGGER.debug("<%s.%s> | Username: %s", __class__.__name__, "create_admin", self.session.username)
+        LOGGER.debug("<%s.%s> | Username: %s", __class__.__name__, "create_admin", session.username)
 
         # The admin's token is a login, so the `Session` keeps it as one and needs no second login
-        return await self.session._login_result(data=body)  # pyright: ignore[reportPrivateUsage]
+        return await session._login_result(data=body)  # pyright: ignore[reportPrivateUsage]
 
+    @session_only
     async def expand_setup_network(self) -> BusExpandResponse:
         """Open the message bus to other machines, as the first-run setup's network step does.
 
@@ -190,6 +198,9 @@ class SetupModule(Base):
               ``/opt/cubecoders/amp3/data/bootstrap.local.json``. Keep the file owned by ``amp:amp`` with mode 600.
             - Run ``systemctl restart amp3``. The health `phase` reads ``"starting"`` for under a minute, then the
               firewall closes the port again. The logged in user's session survives the restart.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------
@@ -260,6 +271,7 @@ class SetupModule(Base):
         """
         return await self._request(method="GET", path="/api/auth/setup/database/provision/status", use_token=False, setup_code=code)
 
+    @session_only
     async def get_setup_network(self) -> SetupNetworkResponse:
         """Get how the panel's machine reaches the internet, and if other machines can join the message bus.
 
@@ -274,6 +286,9 @@ class SetupModule(Base):
         - The call changes nothing.
         - AMP runs a traceroute and looks up the public address, so the call takes a few seconds.
         - AMP keeps the result for a short while, from AMP's docs.
+
+        .. note::
+            AMP refuses this call from a :class:`TokenSession`.
 
         Returns
         -------

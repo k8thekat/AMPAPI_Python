@@ -33,6 +33,7 @@ __all__ = (
     "AMPAPIPasskeyRequiredError",
     "AMPAPIPasswordChangeRequiredError",
     "AMPAPIRequestError",
+    "AMPAPITokenSessionError",
     "AMPAPIUploadError",
 )
 
@@ -242,6 +243,29 @@ class AMPAPIRequestError(AMPAPIError):
         message = "We encountered an error response from the AMP API. Status: %s | Request: %s %s | Code: %s | Message: %s | Errors: %s"
         super().__init__(message % (status, method, path, self.code, self.message, self.errors))
         LOGGER.error(message, status, method, path, self.code, self.message, self.errors)
+
+
+class AMPAPITokenSessionError(AMPAPIError):
+    """Raised when a call AMP refuses from an access token is made through a :class:`~ampapi.TokenSession`.
+
+    Nothing was sent. Make the call through a :class:`~ampapi.Session` that logs in instead.
+
+    .. versionadded:: 6.0.0
+
+    Attributes
+    ----------
+    call : :class:`str`
+        The library call that was refused, eg. ``"get_passkeys"``.
+
+    """
+
+    call: str
+
+    def __init__(self, call: str) -> None:  # noqa: D107
+        self.call = call
+        message = "AMP refuses `%s` from an access token. Use a <Session> that logs in."
+        super().__init__(message % call)
+        LOGGER.error(message, call)
 
 
 class AMPAPIUploadError(AMPAPIError):

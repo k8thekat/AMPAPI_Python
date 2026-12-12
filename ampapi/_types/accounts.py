@@ -26,6 +26,11 @@ from typing import NotRequired, Optional, TypedDict
 from .common import CodedErrorResponse  # noqa: TC001
 
 __all__: tuple[str, ...] = (
+    "AccessTokenRequest",
+    "AccessTokenResponse",
+    "AccountTokenResponse",
+    "CreatedAccessTokenResponse",
+    "CreatedAccountTokenResponse",
     "DeletedUserResponse",
     "InviteAcceptRequest",
     "InviteAcceptedResponse",
@@ -46,10 +51,74 @@ __all__: tuple[str, ...] = (
     "RoleUpdateRequest",
     "SSHKeyRequest",
     "SSHKeyResponse",
+    "ServiceAccountCreateRequest",
+    "ServiceAccountTokenExpiryResponse",
     "UserCreateRequest",
     "UserResponse",
     "UserUpdateRequest",
 )
+
+
+class AccessTokenRequest(TypedDict):
+    """The body of ``POST /api/profile/tokens`` and ``POST /api/users/{id}/tokens``."""
+
+    name: str
+    expiresInDays: int
+
+
+class AccessTokenResponse(TypedDict):
+    """One of the logged in user's access tokens, from ``GET /api/profile/tokens``. The token's secret isn't part of it."""
+
+    id: str
+    name: str
+    "The name the token was made with."
+    createdAt: str
+    expiresAt: str
+    "When AMP stops taking the token."
+    lastUsedAt: Optional[str]
+    """When the token last sent a call, up to a minute behind.
+    - `None` when the token was never used."""
+    expired: bool
+    """If the token is past `expiresAt` or not.
+    - AMP lists an expired token until :meth:`AccountModule.revoke_access_token` removes it."""
+
+
+class AccountTokenResponse(AccessTokenResponse):
+    """One access token of a user, from ``GET /api/users/{id}/tokens``. The token's secret isn't part of it.
+
+    A service account's token is made by another user, who is the token's `mintedBy`.
+    """
+
+    mintedBy: str
+    """The ID of the user who made the token.
+    - For a personal access token, the ID of the account the token acts as."""
+    mintedByName: str
+    "The username of the user who made the token, as it was when the token was made."
+    revokedAt: Optional[str]
+    """When AMP revoked the token in place, because the token's maker lost a permission or was deleted.
+    - `None` for a token AMP hasn't revoked.
+    - AMP refuses a revoked token, and lists the token until :meth:`AccountModule.revoke_user_token` removes it."""
+    revokedReason: Optional[str]
+    """Why AMP revoked the token in place, ``"minterLostPermissions"`` or ``"minterDeleted"``.
+    - `None` for a token AMP hasn't revoked."""
+
+
+class CreatedAccessTokenResponse(TypedDict):
+    """``POST /api/profile/tokens`` (201), a new personal access token with its secret."""
+
+    token: AccessTokenResponse
+    secret: str
+    """The token's secret, for :class:`TokenSession`.
+    - AMP shows the secret in this reply only, and keeps a hash of it."""
+
+
+class CreatedAccountTokenResponse(TypedDict):
+    """``POST /api/users/{id}/tokens`` (201), a new service account token with its secret."""
+
+    token: AccountTokenResponse
+    secret: str
+    """The token's secret, for :class:`TokenSession`.
+    - AMP shows the secret in this reply only, and keeps a hash of it."""
 
 
 class DeletedUserResponse(TypedDict):
@@ -262,7 +331,7 @@ class RoleUpdateRequest(TypedDict):
 
 
 class SSHKeyRequest(TypedDict):
-    """The body of ``POST /api/profile/sshkeys``."""
+    """The body of ``POST /api/profile/sshkeys`` and ``POST /api/users/{id}/sshkeys``."""
 
     key: str
     label: Optional[str]
@@ -272,7 +341,8 @@ class SSHKeyRequest(TypedDict):
 class SSHKeyResponse(TypedDict):
     """One of the logged in user's SFTP keys, from ``GET /api/profile/sshkeys``.
 
-    Adding a key answers with an :class:`SSHKeyResponse` too.
+    Adding a key answers with an :class:`SSHKeyResponse` too. A service account's SFTP keys from
+    ``GET /api/users/{id}/sshkeys`` have the same fields.
     """
 
     id: str
@@ -285,6 +355,23 @@ class SSHKeyResponse(TypedDict):
     addedAt: str
     lastUsedAt: Optional[str]
     expiresAt: Optional[str]
+
+
+class ServiceAccountCreateRequest(TypedDict):
+    """The body of ``POST /api/users/service-accounts``."""
+
+    userName: str
+    displayName: Optional[str]
+    roleIds: Optional[list[str]]
+
+
+class ServiceAccountTokenExpiryResponse(TypedDict):
+    """One service account from ``GET /api/users/token-expiry``, with a token that still works."""
+
+    userId: str
+    "The service account's ID."
+    expiresAt: str
+    "When the service account's first working token to expire runs out."
 
 
 class UserCreateRequest(TypedDict):
@@ -319,6 +406,12 @@ class UserResponse(TypedDict):
     createdAt: Optional[str]
     "`None` when AMP didn't record when the user was made."
     lastLoginAt: Optional[str]
+    kind: str
+    """As AMP sends it, an :class:`AccountKind` value, ``"Person"`` or ``"Service"``. `AccountKind(kind)` gives the enum
+    member."""
+    createdBy: Optional[str]
+    """The ID of the user who made the service account.
+    - `None` for a person's account."""
 
 
 class UserUpdateRequest(TypedDict):

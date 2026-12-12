@@ -9,7 +9,7 @@ Developer context for the AMP 3 (6.0.0 beta) branch. AMP 2 support stays on `Ref
 ## Test panels
 
 - `vm3` (`amp3-beta`) is a panel with one spire. `vm4` (`amp3-beta2`) is a second panel, and `vm5` (`amp3-spire`) is
-  joined to it as a second spire, for moves and clones between spires. All three run AMP 3.0.4 from the `preview`
+  joined to it as a second spire, for moves and clones between spires. All three run AMP 3.0.5 from the `preview`
   channel. They were rebuilt on 2026-11-26 with `build_vm.py` and `join_spire.py`.
 - Logins in the worktree's `.local.ini`: `[VM_AMP3]` (vm3), `[VM_AMP3_B]` (vm4, and vm5 serves vm4's panel API with
   the same login), `[VM_AMP3_SPIRE]` (vm5's VM login). The licence is `[LICENSE] amp3`, and the Steam Web API key
@@ -40,6 +40,8 @@ The worktree carries its own copies, all gitignored, so nothing reaches back int
       shard), `move_check.py` (vm4 and vm5), `datastore_check.py` (vm4), `hub_check.py` and `passkey_check.py` (a
       software passkey). No check covers the invite calls yet.
     - `check_types.py <version>`: every capture of an AMP version against the TypedDicts. Run it after each AMP update.
+    - `token_boundary.py <version>`: which routes refuse an access token, against the last version's list. Run it
+      after each AMP update, and change the `session_only` calls to match (#3-84p).
     - `spec_diff.py OLD.json NEW.json [--json OUT.json]`: compares two of AMP's OpenAPI documents, eg. in
       `.local_data/amp3/openapi/`. It talks to no panel.
     - `build_vm.py` (a whole AMP3 VM), `join_spire.py` (a new VM joining a panel as a spire), `hook_check.py` (pyright
@@ -58,6 +60,9 @@ Kat's decisions, from 2026-11-06 on (`.local_data/plans/amp3_exploration/plan.md
 `.local_data/plans/finished/module_layout/plan.md`):
 - `Session` is the connection: login, renewal, logout, reauth, second factor, the hub token. It holds `accept_invite`
   and `preview_invite` too, as the invitee has no account yet.
+- `TokenSession` is the connection for an access token (#3-84h). `Session` and `TokenSession` share the private
+  `_SessionBase` (requests, the 503 retries, `capture`, `clean_up`'s close, `get_capabilities`, `get_hub_token`).
+  Public signatures say `Union[Session, TokenSession]`.
 - Each API area is a `...Module` mixin on `Base`, composed into `Panel`, the way 5.x composes `Controller`:
   `AccountModule`, `AnalyticsModule`, `AuditModule`, `CredentialModule`, `EnrollmentModule` (spire enrolments and the
   message bus), `HTTPSModule`, `LicenceModule`, `NetworkModule` (gateways, publications, tunnels, firewall, private
@@ -265,6 +270,19 @@ How `Session` handles them:
 - A login finished with `second_factor` can't be made again without a new recovery code. Once AMP ends it, the next call raises
   `AMPAPIPasskeyRequiredError`.
 
+### Access tokens (AMP 3.0.5, #3-84)
+
+- A personal token acts as its maker. A service account (no password, never signs in) acts only through its tokens,
+  or over SFTP with a key. A token is sent as `Authorization: Bearer <secret>`, the 51 character secret AMP shows
+  once. It works for hub sockets too.
+- Renew and logout with a token get 403 `auth.error.tokenBoundary`, and the token keeps working. So `TokenSession`
+  never logs in, renews or logs out, and a revoked token's 401 raises as it is.
+- AMP refuses every sign-in, credential, invite and token call from a token. The library raises
+  `AMPAPITokenSessionError` before sending through `session_only` (`base.py`). The list on 3.0.5 is in
+  `.local_data/amp3/token_boundary_3.0.5.json`.
+- A service account's token is revoked when its maker loses a permission the account holds. AMP won't make a token
+  for a person through `/api/users/{id}/tokens` (`accessTokens.error.personNotMintable`).
+
 ### Passkeys and recovery codes
 
 - Passkeys need `public-address.publicUrl` set to an HTTPS domain. `GET /api/auth/capabilities` judges each request by
@@ -321,6 +339,9 @@ Told here, as this branch has no `docs/upgrading.rst`. Each follows AMP's own na
 - `SpireExpiredPurgeResponse` is renamed `DeletedShardPurgeResponse`.
 - `HTTPSCheck.state` is AMP's name for the state (eg. `"Done"`), read with `HTTPSCheckState`.
 - `update_shard` always sends `thenStart`, `false` by default.
+- AMP 3.0.5 sends sizes in bytes (#3-84k): `Snapshot.size_bytes` and `uncompressed_bytes`, `DatastoreUsage`'s
+  `totalUsedBytes`, `driveFreeBytes` and `driveTotalBytes`, and `sizeBytes` on `ShardUsage` and `HiddenDeletedShards`.
+- `ShardSFTPResponse.hostKeyFingerprint` is now `hostKeys`, a list of `SftpHostKeyFingerprint`.
 - The hubs shipped in no beta before #3-79 (`MANIFEST.in` left `hubs.py` out), so their rework breaks nothing released.
 - Nested records in the event objects are objects too, eg. `task.principal.user_id`. `RunningTask.action_id`,
   `causation_action_id` and `correlation_id` hold the ID alone. `SpirePresence.spire` is the panel's `Spire`.
