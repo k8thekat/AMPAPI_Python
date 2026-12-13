@@ -60,9 +60,9 @@ Kat's decisions, from 2026-11-06 on (`.local_data/plans/amp3_exploration/plan.md
 `.local_data/plans/finished/module_layout/plan.md`):
 - `Session` is the connection: login, renewal, logout, reauth, second factor, the hub token. It holds `accept_invite`
   and `preview_invite` too, as the invitee has no account yet.
-- `TokenSession` is the connection for an access token (#3-84h). `Session` and `TokenSession` share the private
-  `_SessionBase` (requests, the 503 retries, `capture`, `clean_up`'s close, `get_capabilities`, `get_hub_token`).
-  Public signatures say `Union[Session, TokenSession]`.
+- `TokenSession` is the connection for an access token (#3-84h). `Session` and `TokenSession` share `BaseSession`
+  (requests, the 503 retries, `capture`, `clean_up`'s close, `get_capabilities`, `get_hub_token`). Public signatures
+  say `BaseSession` (#3-85). The aiohttp `ClientSession` argument is `client_session`, so `session` always means ours.
 - Each API area is a `...Module` mixin on `Base`, composed into `Panel`, the way 5.x composes `Controller`:
   `AccountModule`, `AnalyticsModule`, `AuditModule`, `CredentialModule`, `EnrollmentModule` (spire enrolments and the
   message bus), `HTTPSModule`, `LicenceModule`, `NetworkModule` (gateways, publications, tunnels, firewall, private

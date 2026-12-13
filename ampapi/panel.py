@@ -26,7 +26,7 @@ import time
 import weakref
 
 # from typing import TYPE_CHECKING, ClassVar, Optional, Self
-from typing import TYPE_CHECKING, Any, ClassVar, Optional, Self, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Optional, Self
 
 from aiohttp import ClientError
 
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     )
     from .hubs import _Subscription, _Waiter  # pyright: ignore[reportPrivateUsage]
     from .objects import ConsoleHistory, ConsoleLine, RunningTask, ShardStatus, SpireStatus
-    from .session import Session, TokenSession
+    from .session import BaseSession
 
 __all__ = ("Panel",)
 
@@ -116,8 +116,8 @@ class Panel(
 
     Parameters
     ----------
-    session : Union[:class:`Session`, :class:`TokenSession`]
-        The session to send calls through.
+    session : :class:`BaseSession`
+        The session to send calls through, a :class:`Session` or a :class:`TokenSession`.
         - Leaving an ``async with`` block, or calling :meth:`clean_up`, closes the session.
         - A `Session` logs out first. A `TokenSession` sends nothing, and its token keeps working.
     shard_class : type[:class:`Shard`], optional
@@ -155,7 +155,7 @@ class Panel(
 
     def __init__(  # noqa: D107
         self,
-        session: Union[Session, TokenSession],
+        session: BaseSession,
         *,
         shard_class: type[Shard] = Shard,
         spire_class: type[Spire] = Spire,

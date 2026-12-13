@@ -65,7 +65,7 @@ if TYPE_CHECKING:
         TokenResponse,
     )
 
-__all__ = ("Session", "TokenSession", "redact")
+__all__ = ("BaseSession", "Session", "TokenSession", "redact")
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -181,14 +181,26 @@ def redact(value: Any, key: str = "") -> Any:
     return value
 
 
-class _SessionBase:
-    """What :class:`Session` and :class:`TokenSession` share: the request sending, the captures and the clean up.
+class BaseSession:
+    """The class :class:`Session` and :class:`TokenSession` share, so a :class:`Panel` takes either.
 
-    Each request sends `_token` as ``Authorization: Bearer``. A subclass sets `_token`, and :class:`Session` overrides
-    `_send_with_login` and :meth:`clean_up` to log in and out around the requests.
-    The `_logged_out`, `_logouts` and `_login_hooks` the hub sockets and :class:`Panel` read stay at rest on a
-    :class:`TokenSession`, which never logs out.
+    Make a :class:`Session` to log in with a username and password, or a :class:`TokenSession` to send an access token.
+    `BaseSession` isn't made directly. Use it in a type hint where either class will do, eg.
+    ``async def shard_names(session: BaseSession) -> list[str]``.
+
+    .. versionadded:: 6.0.0
+
+    Attributes
+    ----------
+    url : :class:`str`
+        The `url` passed in, without a trailing ``/``.
+
     """
+
+    # Each request sends `_token` as `Authorization: Bearer`. A subclass sets `_token`, and `Session` overrides
+    # `_send_with_login` and `clean_up` to log in and out around the requests.
+    # The `_logged_out`, `_logouts` and `_login_hooks` the hub sockets and `Panel` read stay at rest on a `TokenSession`,
+    # which never logs out.
 
     url: str
     # The aiohttp session requests go through, made on the first request when none was handed to us.
@@ -212,10 +224,16 @@ class _SessionBase:
     _outage_codes: ClassVar[tuple[str, ...]] = ("session.storeUnavailable", "common.error.busUnavailable")
     _outage_delays: ClassVar[tuple[int, ...]] = (1, 2, 4, 8, 8)
 
-    def __init__(self, url: str, *, session: Optional[ClientSession] = None, capture_dir: Optional[Path] = None) -> None:
+    def __init__(  # noqa: D107
+        self,
+        url: str,
+        *,
+        client_session: Optional[ClientSession] = None,
+        capture_dir: Optional[Path] = None,
+    ) -> None:
         self.url = url.rstrip("/")
-        self._session = session
-        self._own_session = session is None
+        self._session = client_session
+        self._own_session = client_session is None
         self._token = None
         self._logged_out = False
         self._logouts = 0
@@ -223,10 +241,10 @@ class _SessionBase:
         self._capture_dir = capture_dir
         self._capture_blocks = []
 
-    async def __aenter__(self) -> Self:
+    async def __aenter__(self) -> Self:  # noqa: D105
         return self
 
-    async def __aexit__(
+    async def __aexit__(  # noqa: D105
         self,
         exc_type: Optional[type[BaseException]],
         exc_value: Optional[BaseException],
@@ -625,7 +643,7 @@ class _SessionBase:
         return await self._request(method="POST", path="/api/auth/hub-token", data={})
 
 
-class Session(_SessionBase):
+class Session(BaseSession):
     """One login to an AMP 3 panel, which a :class:`Panel` sends its calls through.
 
     .. code-block:: python
@@ -673,10 +691,11 @@ class Session(_SessionBase):
         :meth:`get_password_policy`.
     remember_me : :class:`bool`, optional
         If a login asks for a 28 day token instead of an 8 hour token or not, by default False.
-    session : Union[:class:`ClientSession`, None], optional
+    client_session : Union[:class:`ClientSession`, None], optional
         An aiohttp `ClientSession` to send requests through, by default None.
-        - Without a `ClientSession` the `Session` makes its own `ClientSession`, which :meth:`clean_up` closes.
-        :meth:`clean_up` logs out either way.
+        - Without a `ClientSession` passed in, the `Session` makes a `ClientSession` that :meth:`clean_up` closes.
+        - A `ClientSession` passed in stays open after :meth:`clean_up`, for the caller to close.
+        - :meth:`clean_up` logs out either way.
     capture_dir : Union[:class:`Path`, None], optional
         A folder to save every request and AMP's reply in, redacted, for the whole run, by default None.
         - See :meth:`capture` for what each file holds, and for capturing only part of a run.
@@ -719,10 +738,10 @@ class Session(_SessionBase):
         password: str,
         *,
         remember_me: bool = False,
-        session: Optional[ClientSession] = None,
+        client_session: Optional[ClientSession] = None,
         capture_dir: Optional[Path] = None,
     ) -> None:
-        super().__init__(url=url, session=session, capture_dir=capture_dir)
+        super().__init__(url=url, client_session=client_session, capture_dir=capture_dir)
         self.username = username
         self.remember_me = remember_me
         self._password = password
@@ -1428,7 +1447,7 @@ class Session(_SessionBase):
         return await self._login_result(data=body)
 
 
-class TokenSession(_SessionBase):
+class TokenSession(BaseSession):
     """A session on an AMP 3 panel from an AMP access token, which a :class:`Panel` sends its calls through.
 
     .. code-block:: python
@@ -1470,9 +1489,10 @@ class TokenSession(_SessionBase):
     token : :class:`str`
         The access token's `secret`, sent as ``Authorization: Bearer <token>``.
         - AMP shows the `secret` only in the reply that made the token.
-    session : Union[:class:`ClientSession`, None], optional
+    client_session : Union[:class:`ClientSession`, None], optional
         An aiohttp `ClientSession` to send requests through, by default None.
-        - Without a `ClientSession` the `TokenSession` makes its own `ClientSession`, which :meth:`clean_up` closes.
+        - Without a `ClientSession` passed in, the `TokenSession` makes a `ClientSession` that :meth:`clean_up` closes.
+        - A `ClientSession` passed in stays open after :meth:`clean_up`, for the caller to close.
     capture_dir : Union[:class:`Path`, None], optional
         A folder to save every request and AMP's reply in, redacted, for the whole run, by default None.
         - See :meth:`capture` for what each file holds, and for capturing only part of a run.
@@ -1490,8 +1510,8 @@ class TokenSession(_SessionBase):
         url: str,
         token: str,
         *,
-        session: Optional[ClientSession] = None,
+        client_session: Optional[ClientSession] = None,
         capture_dir: Optional[Path] = None,
     ) -> None:
-        super().__init__(url=url, session=session, capture_dir=capture_dir)
+        super().__init__(url=url, client_session=client_session, capture_dir=capture_dir)
         self._token = token

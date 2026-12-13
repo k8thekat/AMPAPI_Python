@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping
 
     from ._types import QueryParameters
-    from .session import Session
+    from .session import BaseSession
 
 __all__ = ("Base",)
 
@@ -45,16 +45,16 @@ class Base:
 
     Parameters
     ----------
-    session : Union[:class:`Session`, :class:`TokenSession`]
+    session : :class:`BaseSession`
         The session to send calls through.
         - A :class:`Session` logs in on the first call that needs a login.
         - A :class:`TokenSession` sends its access token, and never logs in.
 
     """
 
-    session: Union[Session, TokenSession]
+    session: BaseSession
 
-    def __init__(self, session: Union[Session, TokenSession]) -> None:  # noqa: D107
+    def __init__(self, session: BaseSession) -> None:  # noqa: D107
         self.session = session
 
     @staticmethod

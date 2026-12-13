@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
     from ._enums import ShardState, TaskState
     from .panel import Panel
-    from .session import Session, TokenSession
+    from .session import BaseSession
     from .spires import Spire
 
 __all__ = (
@@ -193,7 +193,7 @@ class HubConnection:
         The joins this socket holds, sent again on each connect, eg. ``[("JoinShard", [tenant_id, shard_id])]``.
     panel : :class:`Panel`
         The panel this connection belongs to.
-    session : Union[:class:`Session`, :class:`TokenSession`]
+    session : :class:`BaseSession`
         The panel's session.
 
     """
@@ -201,7 +201,7 @@ class HubConnection:
     hub: ClassVar[str]
     joins: list[tuple[str, list[Any]]]
     panel: Panel
-    session: Union[Session, TokenSession]
+    session: BaseSession
     # The open WebSocket, `None` before the first connect.
     _socket: Optional[ClientWebSocketResponse]
     # The task reading the open socket's frames, done once the socket closes.
@@ -1201,23 +1201,23 @@ class Hub:
 
     Parameters
     ----------
-    session : Union[:class:`Session`, :class:`TokenSession`]
+    session : :class:`BaseSession`
         The session the panel's hub sockets get their hub tokens through.
 
     Attributes
     ----------
-    session : Union[:class:`Session`, :class:`TokenSession`]
+    session : :class:`BaseSession`
         The session the panel's hub sockets get their hub tokens through.
 
     """
 
-    session: Union[Session, TokenSession]
+    session: BaseSession
     # Which objects' column of `EVENTS` this class is.
     _level: ClassVar[Level]
     # The listeners, streams and `wait_for` calls attached to this object.
     _subscriptions: list[_Subscription]
 
-    def __init__(self, session: Union[Session, TokenSession]) -> None:  # noqa: D107
+    def __init__(self, session: BaseSession) -> None:  # noqa: D107
         self.session = session
         self._subscriptions = []
 

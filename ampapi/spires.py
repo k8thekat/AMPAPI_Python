@@ -53,7 +53,7 @@ if TYPE_CHECKING:
         UpdateStatusResponse,
     )
     from .panel import Panel
-    from .session import Session, TokenSession
+    from .session import BaseSession
     from .shards import Shard
 
 __all__ = (
@@ -103,7 +103,7 @@ class Spire(Hub):
     data : :class:`SpireResponse`
         The spire as AMP sent it, when this object was made.
         - The panel brings `data` up to date each time the panel hands this object out again.
-    session : :class:`Session` | :class:`TokenSession`
+    session : :class:`BaseSession`
         The panel's session.
     state : Union[:class:`SpireStatus`, None]
         The latest :class:`SpireStatus` from a ``"spire_state"`` event, `None` until the first ``"spire_state"`` event
@@ -122,7 +122,7 @@ class Spire(Hub):
     data: SpireResponse
     display_name: str
     id: str
-    session: Session | TokenSession
+    session: BaseSession
     state: Optional[SpireStatus]
     # _module: SpireModule
     _module: Panel
