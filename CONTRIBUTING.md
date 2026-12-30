@@ -190,7 +190,8 @@ await util.amp_api_update(instance=controller, sanitize_json=True)
 # 2. See what changed between two versions (writes docs/api_spec_sheets/diffs/).
 util.compare_api_spec_versions(version_a="2.6.5.0", version_b="2.8.0.8", instance_type="ADS")
 
-# 3. List the endpoints the spec has that no wrapper posts to (writes docs/api_spec_sheets/missing_endpoints.md).
+# 3. List the endpoints the spec has that no wrapper posts to, apart from the ones left out on purpose
+# (writes docs/api_spec_sheets/missing_endpoints.md).
 util.find_missing_endpoints()
 
 # 4. Regenerate the setting, permission, trigger and method .rst pages.

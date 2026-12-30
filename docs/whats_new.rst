@@ -11,57 +11,45 @@ has a `release on GitHub <https://github.com/k8thekat/AMPAPI_Python/releases>`_.
 v5.1.2
 ------
 
-.. rubric:: Docs
+5.1.0 and 5.1.1 never made it to PyPI, so this release has their changes too. There are two breaking changes, both
+small. Check them before you upgrade.
 
-- :class:`~ampapi.modules.Fitness` and :class:`~ampapi.modules.Provision` say only what AMP's replies have shown about
-  `score` and `score_zero_factors`.
-- This page's 5.1.0 notes are reworded, and the 5.0.1 notes say `format_data` became keyword-only on every method in
-  5.1.0.
-- :class:`ResponseHandlerOptions` documents `to_file` and `path`.
+.. code-block:: bash
 
-
-v5.1.1
-------
-
-.. rubric:: Docs
-
-- Fixed two typos in the note on :meth:`~ADSModule.get_provision_fitness`.
-
-
-v5.1.0
-------
-
-5.1.0 types each Target's fitness data and makes `format_data` keyword-only on every method. Code written for 5.0 that reads `fitness` as a dict, or passes `format_data` by position, needs a change.
+    pip install -U cc-ampapi
 
 .. rubric:: Breaking changes
 
-- :attr:`Controller.fitness` and :attr:`TargetADS.fitness` hold a :class:`~ampapi.modules.Fitness` dataclass
-  instead of a dict. Read ``fitness.score`` where 5.0 read ``fitness["score"]``. As in 5.0, `fitness` is None when AMP
-  sends no fitness data.
-- `format_data` is keyword-only on the last six :class:`Instance` methods that took it by position:
-  :meth:`~Instance.get_application_status`, :meth:`~Instance.get_updates`, :meth:`~Instance.start_instance`,
-  :meth:`~Instance.stop_instance`, :meth:`~Instance.restart_instance` and :meth:`~Instance.upgrade_instance`. Write
-  ``instance.get_updates(format_data=True)`` where 5.0 allowed ``instance.get_updates(True)``.
+- **Fitness is a dataclass.** :attr:`Controller.fitness` and :attr:`TargetADS.fitness` are now a
+  :class:`~ampapi.modules.Fitness` dataclass instead of a dict. Use ``fitness.score`` instead of ``fitness["score"]``.
+  It is still None when AMP has no fitness data.
+- **format_data is keyword-only everywhere.** These were the last six :class:`Instance` methods that took it by
+  position: :meth:`~Instance.get_application_status`, :meth:`~Instance.get_updates`, :meth:`~Instance.start_instance`,
+  :meth:`~Instance.stop_instance`, :meth:`~Instance.restart_instance` and :meth:`~Instance.upgrade_instance`. Use
+  ``get_updates(format_data=True)`` instead of ``get_updates(True)``.
 
-.. rubric:: New
+.. rubric:: Added
 
-- :meth:`Instance.start_instance`, :meth:`~Instance.stop_instance`, :meth:`~Instance.restart_instance` and
-  :meth:`~Instance.upgrade_instance` gain `request_params` and ``**response_params``.
+- `request_params` and ``**response_params`` on :meth:`Instance.start_instance`, :meth:`~Instance.stop_instance`,
+  :meth:`~Instance.restart_instance` and :meth:`~Instance.upgrade_instance`.
+- `score_description` and `score_zero_factors` on :class:`~ampapi.modules.Provision`.
+  :meth:`~ADSModule.get_provision_fitness` no longer warns about them.
 
-.. rubric:: Fixes
+.. rubric:: Fixed
 
-- :class:`~ampapi.modules.Provision` gains `score_description` and `score_zero_factors`, which
-  :meth:`~ADSModule.get_provision_fitness` dropped with a warning.
-- :meth:`ADSModule.upgrade_instance`, :meth:`Instance.upgrade_instance` and :meth:`TargetADS.upgrade_instance` return
-  a :class:`~ampapi.modules.RunningTask`, which is what AMP 2.8 sends. In 5.0 they raised
-  :exc:`~ampapi.errors.AMPAPIKeyError` on every call, although AMP started the upgrade.
+- `upgrade_instance` on :class:`ADSModule`, :class:`Instance` and :class:`TargetADS` raised
+  :exc:`~ampapi.errors.AMPAPIKeyError`, even though AMP started the upgrade. It now returns a
+  :class:`~ampapi.modules.RunningTask`.
 
 .. rubric:: Docs
 
-- On an AMP Professional licence, AMP sends no fitness data, so :meth:`~ADSModule.get_provision_fitness` returns None
-  and `fitness` is None.
-- :doc:`upgrading` gains a "New methods" list, the new `typing_extensions` dependency, and the 4.x calls that pass
+- Added this What's New page, with the notes for each release.
+- An AMP Professional licence gets no fitness data. :meth:`~ADSModule.get_provision_fitness` returns None and
+  `fitness` is None.
+- The :doc:`upgrading` guide now lists the new methods, the `typing_extensions` dependency and the calls that passed
   `format_data` by position.
+- Documented `to_file` and `path` on :class:`ResponseHandlerOptions`.
+- Fixed typos and reworded the :class:`~ampapi.modules.Fitness` and :class:`~ampapi.modules.Provision` docs.
 
 
 v5.0.1

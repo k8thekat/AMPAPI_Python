@@ -74,6 +74,14 @@ _SPEC_MODULE_MAP: dict[str, tuple[str, str]] = {
 _ENDPOINT_URL_RE = re.compile(r"^(?:API/)?([A-Za-z]+)/([A-Za-z0-9]+)$")
 _PYTHON_ONLY_PARAMS: frozenset[str] = frozenset({"format_data", "request_params"})
 
+# The endpoints the library leaves out on purpose, keyed like a normalized URL, with the reason the report gives
+_SKIPPED_ENDPOINTS: dict[str, str] = {
+    "adsmodule/createlocalinstance": "Removed in 5.0.0. AMP answers a null reference to every Instance shape sent.",
+    "adsmodule/servers": "AMP's proxy route. The library calls through it as `ADSModule/Servers/<ID>/API/...`.",
+    "filemanagerplugin/appendfilechunk": "Removed in 5.0.0. AMP creates no file and appends to none.",
+    "filemanagerplugin/dummy": "A placeholder. It takes nothing and returns nothing.",
+}
+
 
 def _method_event_parse(data: list[Methods], title: str = "", title_body: str = "", path: str | None = None) -> None:
     """Parses method event data and writes it to a .rst file.
@@ -499,6 +507,13 @@ def find_missing_endpoints(
         lowercased with underscores removed, and the spec section must match the URL's module part
         (``ads_module`` -> ``ADSModule/``).
 
+    .. note::
+        The endpoints the library leaves out on purpose (eg. ``ADSModule/Servers``, AMP's proxy route) are listed
+        under `Skipped` with the reason, and don't count as missing.
+
+    .. versionchanged:: 5.1.2
+        Lists the endpoints left out on purpose under `Skipped`.
+
     Parameters
     ----------
     spec_path : Path | None, optional
@@ -557,19 +572,31 @@ def find_missing_endpoints(
 
             section_key: str = _normalize_endpoint(section)
             missing = sorted(ep for ep in spec_endpoints if f"{section_key}/{_normalize_endpoint(ep)}" not in implemented_urls)
+            # The endpoints left out on purpose get their own list, so `Missing` only counts the real gaps
+            skipped: list[str] = [
+                endpoint for endpoint in missing if f"{section_key}/{_normalize_endpoint(endpoint)}" in _SKIPPED_ENDPOINTS
+            ]
+            missing = [endpoint for endpoint in missing if endpoint not in skipped]
             total_missing += len(missing)
 
             # The link is relative to the report
             py_link: str = Path(os.path.relpath(py_path, _out.parent)).as_posix()
             out_file.write(f"## {section} -> [{py_file}]({py_link})\n\n")
             out_file.write(f"- Spec endpoints : {len(spec_endpoints)}\n")
-            out_file.write(f"- Implemented    : {len(spec_endpoints) - len(missing)}\n")
+            out_file.write(f"- Implemented    : {len(spec_endpoints) - len(missing) - len(skipped)}\n")
+            out_file.write(f"- Skipped        : {len(skipped)}\n")
             out_file.write(f"- Missing        : {len(missing)}\n\n")
             if missing:
                 for ep in missing:
                     out_file.write(f"- `{prefix}{ep}`\n")
-            else:
+            elif not skipped:
                 out_file.write("_All endpoints implemented._\n")
+
+            if skipped:
+                out_file.write("\nLeft out on purpose:\n\n" if missing else "Left out on purpose:\n\n")
+                for endpoint in skipped:
+                    reason: str = _SKIPPED_ENDPOINTS[f"{section_key}/{_normalize_endpoint(endpoint)}"]
+                    out_file.write(f"- `{prefix}{endpoint}`: {reason}\n")
             out_file.write("\n")
 
     _logger.info("Missing endpoint report written to %s | Total missing: %d", _out, total_missing)

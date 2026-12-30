@@ -27,6 +27,8 @@ These are the API endpoints AMP reports for each version, saved as plain text so
 ### Checking our code against the sheets
 
 - `find_missing_endpoints()` writes `missing_endpoints.md`, the spec endpoints we have no method for.
+  The ones left out on purpose (eg. `ADSModule/Servers`) are listed under `Skipped` with the reason, from
+  `_SKIPPED_ENDPOINTS` in `ampapi/util.py`.
 - `find_parameter_mismatches()` writes `parameter_mismatches.md`, the methods whose parameters do not match the spec.
 
 Happy spec hunting~
