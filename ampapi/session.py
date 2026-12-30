@@ -1463,6 +1463,8 @@ class TokenSession(BaseSession):
     - A personal access token acts as the user who made the token, see :meth:`AccountModule.create_access_token`.
     - A service account's token acts as the service account, see :meth:`AccountModule.create_user_token`.
 
+    Through a `TokenSession`, "the logged in user" in the library's docs means the token's account.
+
     Make the token in AMP's web panel, or with :meth:`AccountModule.create_access_token` or
     :meth:`AccountModule.create_user_token` through a :class:`Session`. A `TokenSession` can't make, list or revoke
     access tokens, its own token included.

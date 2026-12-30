@@ -2793,7 +2793,7 @@ class ShardModule(Base):
         Returns
         -------
         :class:`ShardSFTPResponse`
-            The host, port, username and folder.
+            The host, port, username and folder, and the spire's SSH host keys to check on the first connect.
 
         """
         return await self._request(method="GET", path=f"/api/shards/{shard_id}/sftp")
