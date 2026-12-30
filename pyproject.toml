@@ -143,7 +143,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-neko-devkit = { git = "ssh://git@github.com/k8thekat/neko_devkit.git", rev = "v0.4.0" }
+neko-devkit = { git = "ssh://git@github.com/k8thekat/neko_devkit.git", rev = "v0.5.0" }
 
 [tool.check_code]
 # unit_test.py is a test file that calls a live AMP server, so pyright skips it as Ruff does.
